@@ -29,6 +29,7 @@ load_dotenv()
 import sys
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+from src.ridge_forecast import fit_forecasts
 from src.modeling import LSTMModel, VIXDataset, predict
 from src.analogues import get_analogues, format_analogues_for_bulletin
 from src.explainability import load_explainability_cache, get_top_drivers
@@ -174,6 +175,7 @@ def _vix_to_regime(vix: float) -> str:
 # App state
 
 class AppState:
+    ridge_forecasts : dict = None
     lstm_model      : LSTMModel    = None
     lstm_config     : dict         = None
     regime_clf      : Any          = None
@@ -213,6 +215,7 @@ async def lifespan(app: FastAPI):
     state.master_df = pd.read_csv(
         "data/processed/master_df.csv", index_col="date", parse_dates=True
     )
+    state.ridge_forecasts = fit_forecasts(state.master_df)
     test_mask = state.master_df.index > VAL_END
     state.test_df = state.master_df[test_mask].copy()
     state.latest_vix_date = str(state.master_df.index[-1].date())
@@ -414,7 +417,8 @@ def health():
     )
     return safe_json({
         "status"         : "ok",
-        "models_loaded"  : state.lstm_model is not None,
+        "models_loaded"  : state.ridge_forecasts is not None,
+        "forecast_model": "ridge_vix_only",
         "latest_vix_date": state.latest_vix_date,
         "uptime_seconds" : uptime,
         "startup_seconds": round(state.startup_time, 1) if state.startup_time else None,
@@ -472,6 +476,7 @@ def latest(response: Response):
         "sentiment"  : round(float(state.master_df["sentiment"].iloc[-1]), 4),
         "data_source": data_source,
         "csv_date"   : state.latest_vix_date,
+        "forecast_origin_vix": round(float(state.master_df["vix"].iloc[-1]),2),
     })
 
 
@@ -479,10 +484,10 @@ def latest(response: Response):
 def predict_endpoint(req: PredictRequest):
     if req.horizon not in HORIZONS:
         raise HTTPException(400, f"horizon must be one of {HORIZONS}")
-    if state.lstm_model is None:
+    if state.ridge_forecasts is None:
         raise HTTPException(503, "Model not loaded")
     try:
-        lstm_out    = _lstm_predict_latest(req.horizon)
+        lstm_out    = state.ridge_forecasts[req.horizon]
         regime_out  = _regime_predict_latest()
         _, latest_date = _get_latest_feature_vector()
         current_vix = float(state.master_df["vix"].iloc[-1])
@@ -497,6 +502,8 @@ def predict_endpoint(req: PredictRequest):
             "current_vix"         : round(current_vix, 2),
             "predicted_vix"       : lstm_out["predicted_vix"],
             "direction"           : direction,
+            "forecast_model": "ridge_vix_only",
+            "interval_status": lstm_out["interval_status"],
             "interval_lo"         : lstm_out["interval_lo"],
             "interval_hi"         : lstm_out["interval_hi"],
             "confidence_pct"      : lstm_out["confidence_pct"],
