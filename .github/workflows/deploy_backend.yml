@@ -1,0 +1,86 @@
+name: Deploy Volarix Backend
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: volarix-production
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install -r requirements.deploy.txt newsapi-python
+      - name: Reconcile completed trading sessions
+        env:
+          FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
+          NEWSAPI_KEY: ${{ secrets.NEWSAPI_KEY }}
+        run: python scripts/update_master_df.py
+      - name: Validate Ridge and API
+        run: |
+          python -m py_compile api/main.py src/ridge_forecast.py scripts/update_master_df.py
+          python - <<'PY'
+          import pandas as pd
+          from fastapi.testclient import TestClient
+          from api import main
+          main.state.master_df=pd.read_csv('data/processed/master_df.csv',index_col='date',parse_dates=True)
+          main.state.ridge_forecasts=main.fit_forecasts(main.state.master_df)
+          main.state.latest_vix_date=str(main.state.master_df.index[-1].date())
+          main._regime_predict_latest=lambda: {'regime':'ELEVATED','regime_probabilities':{'ELEVATED':1.0}}
+          client=TestClient(main.app)
+          assert client.get('/health').json()['forecast_model']=='ridge_vix_only'
+          for h in (1,5,10):
+              res=client.post('/predict',json={'horizon':h})
+              assert res.status_code==200,res.text
+              assert res.json()['forecast_model']=='ridge_vix_only'
+          PY
+      - name: Save reconciled dataset
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add data/processed/master_df.csv
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(data): reconcile completed VIX sessions"
+            git push origin HEAD:main
+          fi
+      - name: Publish backend atomically
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          python - <<'PY'
+          import os
+          from huggingface_hub import HfApi, CommitOperationAdd
+          api=HfApi(token=os.environ['HF_TOKEN'])
+          paths=['api/main.py','src/ridge_forecast.py','scripts/update_master_df.py','data/processed/master_df.csv','requirements.deploy.txt']
+          api.create_commit(repo_id='SabinaLucy/volarix',repo_type='space',operations=[CommitOperationAdd(path_in_repo=p,path_or_fileobj=p) for p in paths],commit_message='Deploy validated Ridge backend')
+          PY
+      - name: Verify live Ridge after Space rebuild
+        run: |
+          python - <<'PY'
+          import time, requests
+          base='https://sabinalucy-volarix.hf.space'
+          for i in range(120):
+              try:
+                  r=requests.get(base+'/health',timeout=15)
+                  r.raise_for_status()
+                  j=r.json()
+                  if j.get('models_loaded') and j.get('forecast_model')=='ridge_vix_only':
+                      for h in (1,5,10):
+                          p=requests.post(base+'/predict',json={'horizon':h},timeout=30)
+                          p.raise_for_status()
+                          assert p.json()['forecast_model']=='ridge_vix_only'
+                          print(h,p.json())
+                      break
+              except Exception as e:
+                  print(type(e).__name__,str(e)[:200])
+              time.sleep(10)
+          else:
+              raise RuntimeError('Live Ridge verification timed out')
+          PY
