@@ -126,7 +126,7 @@ def run(frame):
                    (("train",train),("validation",val),("test",test))},
         "selection": {}, "walk_forward": {}, "limitations": [
           "Crisis weighting is a validation-selected challenger, not a guarantee of crisis accuracy.",
-          "2025+ is a final untouched holdout for model selection.",
+          "2025+ has been previously inspected and is not an untouched holdout.",
           "Crisis holdout is small; report sample counts and avoid claims of reliability.",
           "HAR-style uses VIX levels and statistics, not realized variance.",
           "Mean reversion target is rolling historical median, never future data.",
@@ -210,8 +210,7 @@ if __name__ == "__main__":
     args = p.parse_args()
     df = pd.read_csv(args.csv, index_col=0, parse_dates=True).sort_index()
     result = run(df)
-    Path(args.output).write_text(json.dumps(result,indent=2)+"
-")
+    Path(args.output).write_text(json.dumps(result,indent=2)+"\n")
     print(json.dumps({"status": result["status"], "splits": result["splits"],
         "selection": {h: {"model": v["selected_on_validation"],
                          "test_mae": v["test"][v["selected_on_validation"]]["overall"]["mae"],
