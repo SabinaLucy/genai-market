@@ -21,6 +21,7 @@ import os
 import sys
 from pathlib import Path
 from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import numpy as np
 import pandas as pd
@@ -192,6 +193,9 @@ def fetch_vix_history(start: date) -> pd.Series:
     closes.index = pd.to_datetime(closes.index).tz_localize(None).normalize()
     closes = closes[(closes > 0) & np.isfinite(closes)]
     closes = closes[~closes.index.duplicated(keep='last')].sort_index()
+    now = datetime.now(ZoneInfo('America/New_York'))
+    if now.hour < 17:
+        closes = closes[closes.index < pd.Timestamp(now.date())]
     if closes.empty:
         raise RuntimeError('No valid VIX closes returned')
     return closes
@@ -239,7 +243,13 @@ def main():
     # Reconcile historical trading days, not just the most recent close.
     closes = fetch_vix_history(last_date - timedelta(days=370))
     missing = closes.index.difference(df.index)
-    # Existing historical VIX observations are preserved; only absent days are added.
+    # Reconcile previously captured intraday values against completed sessions.
+    common = closes.index.intersection(df.index)
+    corrected = common[~np.isclose(df.loc[common, 'vix'], closes.loc[common], atol=0.005, rtol=0)]
+    df.loc[corrected, 'vix'] = closes.loc[corrected]
+    now = datetime.now(ZoneInfo('America/New_York'))
+    if now.hour < 17 and pd.Timestamp(now.date()) in df.index:
+        raise RuntimeError('Existing same-day row requires reconciliation after market close')
     if len(missing):
         print(f'Backfilling {len(missing)} missing trading days, {missing.min().date()} to {missing.max().date()}')
     else:
@@ -280,7 +290,8 @@ def main():
 
     # Recalculate from the earliest inserted date. Also repair the existing
     # last row, which previously copied stale log/return/regime values.
-    first_changed = min(new_dates) if new_dates else df.index.max()
+    changed_dates = new_dates + list(corrected)
+    first_changed = min(changed_dates) if changed_dates else df.index.max()
     df = update_derived_features(df, first_changed)
 
     # Validate before replacing the on-disk dataset.

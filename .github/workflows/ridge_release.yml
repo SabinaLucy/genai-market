@@ -1,0 +1,49 @@
+name: Ridge release validation
+on:
+  push:
+    branches: [release/ridge-forecast]
+  workflow_dispatch:
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install numpy pandas scikit-learn
+      - run: python -m py_compile api/main.py src/ridge_forecast.py scripts/update_master_df.py
+      - run: |
+          python - <<'PY'
+          import pandas as pd
+          from src.ridge_forecast import fit_forecasts
+          df=pd.read_csv('data/processed/master_df.csv',index_col='date',parse_dates=True)
+          a=fit_forecasts(df)
+          b=fit_forecasts(df.iloc[:-1])
+          for h in (1,5,10):
+              p=a[h]
+              assert 0 < p['interval_lo'] <= p['predicted_vix'] <= p['interval_hi']
+              assert p['forecast_model']=='ridge_vix_only'
+              print(h,p,b[h])
+          assert any(a[h]['predicted_vix']!=b[h]['predicted_vix'] for h in a)
+          PY
+      - run: pip install -r requirements.deploy.txt
+      - name: Exercise API with local Ridge and isolated legacy classifier
+        run: |
+          python - <<'PY'
+          import pandas as pd
+          from fastapi.testclient import TestClient
+          from api import main
+          main.state.master_df=pd.read_csv('data/processed/master_df.csv',index_col='date',parse_dates=True)
+          main.state.ridge_forecasts=main.fit_forecasts(main.state.master_df)
+          main.state.latest_vix_date=str(main.state.master_df.index[-1].date())
+          main._regime_predict_latest=lambda: {'regime':'ELEVATED','regime_probabilities':{'ELEVATED':1.0}}
+          client=TestClient(main.app)
+          assert client.get('/health').json()['forecast_model']=='ridge_vix_only'
+          for h in (1,5,10):
+              res=client.post('/predict',json={'horizon':h})
+              assert res.status_code==200,res.text
+              assert res.json()['forecast_model']=='ridge_vix_only'
+          main.state.ridge_forecasts=None
+          assert client.post('/predict',json={'horizon':1}).status_code==503
+          PY
