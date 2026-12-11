@@ -65,7 +65,7 @@ jobs:
           from huggingface_hub import HfApi, CommitOperationAdd
           api=HfApi(token=os.environ['HF_TOKEN'])
           paths=['api/main.py','api/ask_assistant.py','src/bulletin_generator.py','src/explainability.py','src/ridge_forecast.py','scripts/update_master_df.py','data/processed/master_df.csv','requirements.deploy.txt']
-          api.create_commit(repo_id='SabinaLucy/volarix',repo_type='space',operations=[CommitOperationAdd(path_in_repo=p,path_or_fileobj=p) for p in paths],commit_message='Deploy validated Volarix Phase 2.1 backend')
+          api.create_commit(repo_id='SabinaLucy/volarix',repo_type='space',operations=[CommitOperationAdd(path_in_repo=p,path_or_fileobj=p) for p in paths],commit_message='Deploy validated Volarix Phase 2.2 backend')
           PY
       - name: Verify live Ridge after Space rebuild
         run: |
@@ -81,6 +81,7 @@ jobs:
                       identity=requests.post(base+'/ask',json={'question':'Who are you?'},timeout=30)
                       identity.raise_for_status()
                       assert identity.json()['answer'].startswith('I am Volarix,')
+                      assert 'general questions' in identity.json()['answer']
                       schema=requests.get(base+'/openapi.json',timeout=20).json()
                       assert '/ask/upload' in schema['paths'] and '/vix/history' in schema['paths']
                       for path in ('/analogues','/shap','/vix/history','/headlines'):
