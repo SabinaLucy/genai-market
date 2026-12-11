@@ -65,7 +65,7 @@ jobs:
           from huggingface_hub import HfApi, CommitOperationAdd
           api=HfApi(token=os.environ['HF_TOKEN'])
           paths=['api/main.py','api/ask_assistant.py','src/bulletin_generator.py','src/explainability.py','src/ridge_forecast.py','scripts/update_master_df.py','data/processed/master_df.csv','requirements.deploy.txt']
-          api.create_commit(repo_id='SabinaLucy/volarix',repo_type='space',operations=[CommitOperationAdd(path_in_repo=p,path_or_fileobj=p) for p in paths],commit_message='Deploy validated Volarix Phase 2 backend')
+          api.create_commit(repo_id='SabinaLucy/volarix',repo_type='space',operations=[CommitOperationAdd(path_in_repo=p,path_or_fileobj=p) for p in paths],commit_message='Deploy validated Volarix Phase 2.1 backend')
           PY
       - name: Verify live Ridge after Space rebuild
         run: |
