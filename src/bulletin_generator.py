@@ -7,7 +7,6 @@ import os
 import numpy  as np
 import pandas as pd
 import joblib
-import torch
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -133,20 +132,21 @@ def _call_llm(system_prompt: str, user_prompt: str) -> str:
 def _make_cache_key(prediction_dict: dict) -> str:
     """Stable MD5 hash of the inputs that determine bulletin content."""
     key_fields = {
+        'complete_input': prediction_dict,
         'predicted_vix': round(float(prediction_dict.get('predicted_vix', 0)), 1),
         'current_vix'  : round(float(prediction_dict.get('current_vix',   0)), 1),
         'regime'       : prediction_dict.get('regime', ''),
         'horizon'      : prediction_dict.get('horizon', 5),
         'top_drivers'  : str([d['feature'] for d in prediction_dict.get('top_drivers', [])]),
     }
-    return hashlib.md5(json.dumps(key_fields, sort_keys=True).encode()).hexdigest()
+    return hashlib.md5(json.dumps(key_fields, sort_keys=True, default=str).encode()).hexdigest()
 
 
 def generate_bulletin(prediction_dict: dict, use_cache: bool = True) -> str:
     """
     Generate a structured 6-section professional risk bulletin via LLM.
 
-    Collects LSTM forecast, conformal interval, calibrated regime probabilities,
+    Collects forecast, conformal interval, calibrated regime probabilities,
     top SHAP drivers, and historical analogues into a constrained prompt that
     produces a professional risk memo. The LLM is the writer only — all
     intelligence comes from the upstream models built in Phases 5–7.
@@ -157,7 +157,7 @@ def generate_bulletin(prediction_dict: dict, use_cache: bool = True) -> str:
     Parameters
     ----------
     prediction_dict : dict containing:
-        predicted_vix  : float — LSTM t+horizon forecast in VIX points
+        predicted_vix  : float — t+horizon forecast in VIX points
         current_vix    : float — current VIX value
         ci_lower       : float — conformal interval lower bound
         ci_upper       : float — conformal interval upper bound
@@ -224,7 +224,7 @@ INPUT DATA (use these numbers exactly — do not invent or modify any values):
   {ci_cov}% confidence interval: [{ci_lower:.1f}, {ci_upper:.1f}]
   Regime               : {regime} {regime_lbl}
   Regime probabilities : {proba_str}
-  Top drivers:
+  Historical regime classifier importance (not forecast attribution):
 {driver_lines}
   Historical analogues : {analogues_str}
 
@@ -238,7 +238,7 @@ SUMMARY
 [2-3 sentences. State predicted VIX, direction, confidence interval, and regime. Be specific.]
 
 KEY DRIVERS
-[3 numbered items. One sentence each. Name the feature, its direction, and its significance.]
+[3 numbered items. One sentence each. Describe supplied historical regime-classifier importance, not causal effects or Ridge forecast drivers. If unavailable, say so.]
 
 HISTORICAL CONTEXT
 [2-3 sentences. Reference the analogue periods provided. Connect to current conditions.]
@@ -306,14 +306,7 @@ def answer_financial_question(
     if bulletin_context:
         system_prompt = f"""\
 You are a financial markets assistant and the AI assistant for Volarix, a financial market \
-stress intelligence system. Volarix uses an LSTM neural network to forecast the VIX, an XGBoost \
-classifier for regime detection (LOW/ELEVATED/CRISIS), and conformal prediction for confidence \
-intervals. The strategy backtest compared three approaches against SPY price data 2022-2026: \
-1) SPY Buy and Hold - simply holding SPY as baseline, \
-2) Naive Regime Switch - moving to cash whenever CRISIS regime is detected, \
-3) Hysteresis Strategy - requires two consecutive CRISIS signals before exiting and three \
-consecutive clear signals before re-entering, reducing unnecessary trades. \
-The hysteresis approach delivered the best risk-adjusted returns.
+stress intelligence system. Use only supplied verified platform metrics for current forecasts and backtest results. Do not claim a strategy is superior without evidence. Refer technical architecture questions to https://github.com/SabinaLucy/genai-market.
 
 The user has just received the following market stress bulletin. Answer their question \
 specifically in reference to this bulletin first, then provide general context if helpful.
@@ -339,14 +332,7 @@ differently, return the off-topic response above.
     else:
         system_prompt = """\
 You are a financial markets assistant and the AI assistant for Volarix, a financial market \
-stress intelligence system. Volarix uses an LSTM neural network to forecast the VIX, an XGBoost \
-classifier for regime detection (LOW/ELEVATED/CRISIS), and conformal prediction for confidence \
-intervals. The strategy backtest compared three approaches against SPY price data 2022-2026: \
-1) SPY Buy and Hold - simply holding SPY as baseline, \
-2) Naive Regime Switch - moving to cash whenever CRISIS regime is detected, \
-3) Hysteresis Strategy - requires two consecutive CRISIS signals before exiting and three \
-consecutive clear signals before re-entering, reducing unnecessary trades. \
-The hysteresis approach delivered the best risk-adjusted returns.
+stress intelligence system. Use only supplied verified platform metrics for current forecasts and backtest results. Do not claim a strategy is superior without evidence. Refer technical architecture questions to https://github.com/SabinaLucy/genai-market.
 
 Answer questions in a clear, engaging, conversational style like a knowledgeable analyst. \
 Use numbered lists, bullet points, paragraph breaks, and **bold** for key terms. \
@@ -423,6 +409,7 @@ def build_prediction_dict(
     -------
     dict ready for generate_bulletin()
     """
+    import torch
     from src.explainability import get_top_drivers
     from src.analogues      import get_analogues
 

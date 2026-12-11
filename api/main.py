@@ -12,10 +12,9 @@ from typing import Any, Optional
 import joblib
 import numpy as np
 import pandas as pd
-import torch
 import yfinance as yf
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi import FastAPI, HTTPException, Request, Response, UploadFile, File, Form
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, RedirectResponse
 from huggingface_hub import hf_hub_download
@@ -30,10 +29,10 @@ import sys
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from src.ridge_forecast import fit_forecasts
-from src.modeling import LSTMModel, VIXDataset, predict
 from src.analogues import get_analogues, format_analogues_for_bulletin
 from src.explainability import load_explainability_cache, get_top_drivers
 from src.backtesting import run_full_backtest
+from api.ask_assistant import AssistantRequest, answer as answer_assistant, attachment_from_upload
 from src.bulletin_generator import (
     generate_bulletin,
     answer_financial_question,
@@ -42,7 +41,7 @@ from src.bulletin_generator import (
 
 HF_REPO_ID = "SabinaLucy/volarix-models"
 MODEL_TAG  = os.getenv("VOLARIX_MODEL_TAG", "").strip()
-DEVICE     = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+DEVICE = "cpu"
 VAL_END    = "2021-12-31"
 
 FEATURE_COLS = [
@@ -175,16 +174,11 @@ def _vix_to_regime(vix: float) -> str:
 # App state
 
 class AppState:
-    ridge_forecasts : dict = None
-    lstm_model      : LSTMModel    = None
-    lstm_config     : dict         = None
+    ridge_forecasts: dict = None
     regime_clf      : Any          = None
     regime_le       : Any          = None
     clf_feature_cols: list[str]    = None
-    conformal_data  : dict         = None
     expl_cache      : dict         = None
-    scaler          : Any          = None
-    scaler_features : list[str]    = None
     hmm_data        : dict         = None
     master_df       : pd.DataFrame = None
     test_df         : pd.DataFrame = None
@@ -222,47 +216,12 @@ async def lifespan(app: FastAPI):
     print(f"  master_df        {time.time()-t:.1f}s  ({len(state.master_df)} rows)")
 
     t = time.time()
-    scaler_path = hub_download("scaler.pkl")
-    state.scaler = joblib.load(scaler_path)
-    sf_path = hub_download("scaler_features.json")
-    with open(sf_path) as f:
-        state.scaler_features = json.load(f)
-    print(f"  scaler           {time.time()-t:.1f}s")
-
-    t = time.time()
-    cfg_path = hub_download("lstm_config.json")
-    with open(cfg_path) as f:
-        state.lstm_config = json.load(f)
-    state.lstm_model = LSTMModel(
-        input_size  = state.lstm_config["input_size"],
-        hidden_size = state.lstm_config["hidden_size"],
-        num_layers  = state.lstm_config["num_layers"],
-        dropout     = state.lstm_config["dropout"],
-        n_horizons  = state.lstm_config["n_horizons"],
-    ).to(DEVICE)
-    wt_path = hub_download("lstm_model.pt")
-    state.lstm_model.load_state_dict(torch.load(wt_path, map_location=DEVICE))
-    state.lstm_model.eval()
-    print(f"  LSTM             {time.time()-t:.1f}s  (best epoch {state.lstm_config.get('best_epoch')})")
-
-    t = time.time()
     clf_path = hub_download("regime_classifier.pkl")
     clf_bundle = joblib.load(clf_path)
     state.regime_clf        = clf_bundle["clf"]
     state.regime_le         = clf_bundle["le"]
     state.clf_feature_cols  = clf_bundle["feature_cols"]
     print(f"  regime clf       {time.time()-t:.1f}s")
-
-    t = time.time()
-    conf_path = hub_download("conformal_intervals.pkl")
-    state.conformal_data = joblib.load(conf_path)
-    # FIX 2 — log raw hat_q values at startup so we can diagnose calibration issues
-    for h, cm in state.conformal_data.get("conformal_models", {}).items():
-        raw_q    = cm.get("hat_q", "?")
-        clamped  = min(float(raw_q), HAT_Q_MAX) if isinstance(raw_q, (int, float)) else raw_q
-        flag     = "  *** CLAMPED ***" if isinstance(raw_q, (int, float)) and raw_q > HAT_Q_MAX else ""
-        print(f"    horizon {h:>2}d  hat_q={raw_q}  clamped_to={clamped}{flag}")
-    print(f"  conformal        {time.time()-t:.1f}s  (alpha={state.conformal_data.get('alpha', 0.1)})")
 
     t = time.time()
     expl_path = hub_download("explainability_cache.pkl")
@@ -317,7 +276,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title       = "Volarix — Financial Market Stress Intelligence",
-    description = "LSTM + GenAI risk bulletin for VIX forecasting",
+    description = "VIX forecasting and market stress intelligence",
     version     = "1.0.0",
     lifespan    = lifespan,
 )
@@ -354,41 +313,6 @@ def _get_latest_feature_vector() -> tuple[np.ndarray, pd.Timestamp]:
     latest_row  = state.master_df.iloc[-1]
     latest_date = state.master_df.index[-1]
     return latest_row[FEATURE_COLS].values.astype(np.float32), latest_date
-
-
-def _lstm_predict_latest(horizon: int = 5) -> dict:
-    h_idx = HORIZONS.index(horizon)
-    seq   = state.master_df[FEATURE_COLS].values[-60:].astype(np.float32)
-    x     = torch.tensor(seq).unsqueeze(0).to(DEVICE)
-
-    with torch.no_grad():
-        out, attn_w = state.lstm_model(x)
-
-    preds_log = out.cpu().numpy()[0]
-    attn      = attn_w.cpu().numpy()[0]
-    pred_vix  = float(np.exp(preds_log[h_idx]))
-
-    conf_model = state.conformal_data["conformal_models"][horizon]
-    raw_hat_q  = float(conf_model["hat_q"])
-
-    # FIX 2 — clamp before exponentiating so the interval is always finite
-    half_width = min(raw_hat_q, HAT_Q_MAX)
-
-    pred_log = float(preds_log[h_idx])
-    lo       = float(np.exp(pred_log - half_width))
-    hi       = float(np.exp(pred_log + half_width))
-
-    return {
-        "predicted_vix" : round(pred_vix, 2),
-        "interval_lo"   : round(lo, 2),
-        "interval_hi"   : round(hi, 2),
-        "interval_alpha": state.conformal_data.get("alpha", 0.1),
-        "confidence_pct": round((1 - state.conformal_data.get("alpha", 0.1)) * 100),
-        "attn_weights"  : attn.tolist(),
-        "preds_log_all" : preds_log.tolist(),
-        "hat_q_raw"     : round(raw_hat_q, 4),   # visible in /predict so you can debug calibration
-        "hat_q_clamped" : half_width != raw_hat_q,
-    }
 
 
 def _regime_predict_latest() -> dict:
@@ -429,10 +353,10 @@ def health():
 
 @app.get("/models", tags=["meta"])
 def models_meta():
-    if state.lstm_config is None:
+    if state.ridge_forecasts is None:
         raise HTTPException(503, "Models not yet loaded")
     return safe_json({
-        "lstm"     : {k: v for k, v in state.lstm_config.items() if k not in ("horizon_weights",)},
+        "forecast_model": "ridge_vix_only",
         "features" : FEATURE_COLS,
         "horizons" : HORIZONS,
         "repo_id"  : HF_REPO_ID,
@@ -487,28 +411,28 @@ def predict_endpoint(req: PredictRequest):
     if state.ridge_forecasts is None:
         raise HTTPException(503, "Model not loaded")
     try:
-        lstm_out    = state.ridge_forecasts[req.horizon]
+        ridge_out = state.ridge_forecasts[req.horizon]
         regime_out  = _regime_predict_latest()
         _, latest_date = _get_latest_feature_vector()
         current_vix = float(state.master_df["vix"].iloc[-1])
         direction   = (
-            "up"   if lstm_out["predicted_vix"] > current_vix else
-            "down" if lstm_out["predicted_vix"] < current_vix else
+            "up"   if ridge_out["predicted_vix"] > current_vix else
+            "down" if ridge_out["predicted_vix"] < current_vix else
             "flat"
         )
         return safe_json(_clean({
             "date"                : str(latest_date.date()),
             "horizon_days"        : req.horizon,
             "current_vix"         : round(current_vix, 2),
-            "predicted_vix"       : lstm_out["predicted_vix"],
-            "direction"           : direction,
+            "predicted_vix"       : ridge_out["predicted_vix"],
             "forecast_model": "ridge_vix_only",
-            "interval_status": lstm_out["interval_status"],
-            "interval_lo"         : lstm_out["interval_lo"],
-            "interval_hi"         : lstm_out["interval_hi"],
-            "confidence_pct"      : lstm_out["confidence_pct"],
-            "hat_q_raw"           : lstm_out["hat_q_raw"],
-            "hat_q_clamped"       : lstm_out["hat_q_clamped"],
+            "interval_status": ridge_out["interval_status"],
+            "direction"           : direction,
+            "interval_lo"         : ridge_out["interval_lo"],
+            "interval_hi"         : ridge_out["interval_hi"],
+            "confidence_pct"      : ridge_out["confidence_pct"],
+            "hat_q_raw"           : ridge_out["hat_q_raw"],
+            "hat_q_clamped"       : ridge_out["hat_q_clamped"],
             **regime_payload(regime_out["regime"]),
             "regime_probabilities": regime_out["regime_probabilities"],
         }))
@@ -520,15 +444,14 @@ def predict_endpoint(req: PredictRequest):
 @app.get("/bulletin", tags=["genai"])
 @limiter.limit("5/hour")
 def bulletin(request: Request):
-    if state.lstm_model is None:
+    if state.ridge_forecasts is None:
         raise HTTPException(503, "Model not loaded")
     try:
         horizon     = 5
-        lstm_out    = _lstm_predict_latest(horizon)
+        ridge_out = state.ridge_forecasts[horizon]
         reg_out     = _regime_predict_latest()
         feat_vec, latest_date = _get_latest_feature_vector()
         current_vix = float(state.master_df["vix"].iloc[-1])
-        attn_w      = np.array(lstm_out["attn_weights"])
 
         analogues = get_analogues(
             current_vector    = feat_vec,
@@ -536,7 +459,6 @@ def bulletin(request: Request):
             feature_cols      = FEATURE_COLS,
             top_n             = 3,
             current_date      = latest_date,
-            attention_weights = attn_w,
         )
         analogue_str = format_analogues_for_bulletin(analogues, top_n=2)
 
@@ -553,13 +475,22 @@ def bulletin(request: Request):
             "date"                : str(latest_date.date()),
             "horizon_days"        : horizon,
             "current_vix"         : round(current_vix, 2),
-            "predicted_vix"       : lstm_out["predicted_vix"],
-            "interval_lo"         : lstm_out["interval_lo"],
-            "interval_hi"         : lstm_out["interval_hi"],
-            "confidence_pct"      : lstm_out["confidence_pct"],
+            "predicted_vix"       : ridge_out["predicted_vix"],
+            "forecast_model": "ridge_vix_only",
+            "interval_status": ridge_out["interval_status"],
+            "interval_lo"         : ridge_out["interval_lo"],
+            "interval_hi"         : ridge_out["interval_hi"],
+            "confidence_pct"      : ridge_out["confidence_pct"],
             "regime"              : reg_out["regime"],
             "regime_probabilities": reg_out["regime_probabilities"],
             "top_drivers"         : drivers_out["top_drivers"],
+            "explanation_scope": "historical_regime_classifier_importance",
+            "week_of": str(latest_date.date()),
+            "horizon": horizon,
+            "ci_lower": ridge_out["interval_lo"],
+            "ci_upper": ridge_out["interval_hi"],
+            "ci_coverage": ridge_out["confidence_pct"] / 100,
+            "regime_proba": reg_out["regime_probabilities"],
             "analogue_str"        : analogue_str,
             "analogues"           : analogues,
             "sentiment"           : round(float(state.master_df["sentiment"].iloc[-1]), 4),
@@ -584,15 +515,12 @@ def analogues():
         raise HTTPException(503, "Data not loaded")
     try:
         feat_vec, latest_date = _get_latest_feature_vector()
-        lstm_out = _lstm_predict_latest(horizon=5)
-        attn_w   = np.array(lstm_out["attn_weights"])
         results  = get_analogues(
             current_vector    = feat_vec,
             historical_df     = state.master_df,
             feature_cols      = FEATURE_COLS,
             top_n             = 3,
             current_date      = latest_date,
-            attention_weights = attn_w,
         )
         enriched = []
         for a in results:
@@ -601,6 +529,7 @@ def analogues():
         return safe_json(_clean({
             "query_date": str(latest_date.date()),
             "analogues" : enriched,
+            "similarity_method": "unweighted_cosine",
         }))
     except Exception as exc:
         traceback.print_exc()
@@ -626,6 +555,7 @@ def shap():
             "date"         : state.latest_vix_date,
             **regime_payload(reg_out["regime"]),
             "top_drivers"  : drivers["top_drivers"],
+            "explanation_scope": "historical_regime_classifier_importance",
             "stability_rho": drivers.get("stability_rho"),
             "granger_sig"  : drivers.get("granger_sig", []),
         }))
@@ -636,18 +566,60 @@ def shap():
 
 @app.post("/ask", tags=["genai"])
 @limiter.limit("5/hour")
-def ask(request: Request, body: AskRequest):
+def ask(request: Request, body: AssistantRequest):
+    return safe_json({"question": body.question, "answer": answer_assistant(body)})
+
+
+@app.post("/ask/upload", tags=["genai"])
+@limiter.limit("5/hour")
+async def ask_upload(
+    request: Request,
+    file: UploadFile = File(...),
+    question: str = Form(...),
+    bulletin_context: str = Form(""),
+    history: str = Form("[]"),
+    response_style: str = Form("auto"),
+):
+    import json as _json
     try:
-        answer = answer_financial_question(
-            question         = body.question,
-            bulletin_context = body.bulletin_context,
-        )
-        return safe_json({"question": body.question, "answer": answer})
-    except Exception as exc:
-        traceback.print_exc()
-        raise HTTPException(500, f"Q&A failed: {exc}")
+        turns = _json.loads(history)
+        body = AssistantRequest(question=question, bulletin_context=bulletin_context,
+                                history=turns, response_style=response_style)
+    except (ValueError, TypeError):
+        raise HTTPException(422, "Invalid chat history or question")
+    if file.content_type not in ("image/png", "image/jpeg", "image/webp", "image/gif", "application/pdf"):
+        raise HTTPException(415, "Supported files: PNG, JPEG, WebP, GIF, PDF")
+    limit = 10 * 1024 * 1024 if file.content_type == "application/pdf" else 5 * 1024 * 1024
+    data = await file.read(limit + 1)
+    if len(data) > limit:
+        raise HTTPException(413, "File too large")
+    attachment = attachment_from_upload(file.filename or "", file.content_type, data)
+    return safe_json({"question": question, "answer": answer_assistant(body, attachment)})
+
 
 # Headlines cache — refreshes every hour to protect NewsAPI free tier (100 req/day)
+@app.get("/vix/history", tags=["data"])
+def vix_history(range: str = "30D"):
+    periods = {"7D": 7, "30D": 30, "90D": 90, "1Y": 365}
+    days = periods.get(range.upper(), 30)
+    if state.master_df is None or "vix" not in state.master_df.columns:
+        raise HTTPException(503, "Historical VIX data unavailable")
+    df = state.master_df[["vix"]].dropna().sort_index()
+    if df.empty:
+        return safe_json({"range": range.upper(), "observations": [], "source": "master_df"})
+    cutoff = df.index[-1] - pd.Timedelta(days=days)
+    subset = df.loc[df.index >= cutoff]
+    return safe_json({
+        "range": range.upper(),
+        "observations": [
+            {"date": str(idx.date()), "vix": round(float(val), 2)}
+            for idx, val in subset["vix"].items()
+        ],
+        "source": "master_df",
+        "last_observation": str(df.index[-1].date()),
+    })
+
+
 _headlines_cache: dict = {"data": [], "timestamp": 0.0}
 
 @app.get("/headlines", tags=["data"])
