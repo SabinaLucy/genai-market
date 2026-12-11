@@ -15,4 +15,4 @@ jobs:
           python-version: '3.11'
       - run: pip install numpy pandas scikit-learn fastapi httpx python-multipart python-dotenv slowapi huggingface_hub yfinance anthropic pillow
       - run: python -m compileall -q api src
-      - run: python -m unittest discover -s tests -p 'test_ridge*.py'
+      - run: python -m unittest discover -s tests -p 'test_*.py'
