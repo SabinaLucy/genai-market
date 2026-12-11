@@ -139,7 +139,7 @@ export default function OverviewPage({ latest, predict, horizon, setHorizon, las
 
   const STAT_CARDS = [
   { cls: 'sc-green',  lbl: 'Current VIX',   tip: 'VIX is the market\'s fear gauge. Under 20 means investors are calm. Above 30 means something scary is happening. Right now it is showing how stressed the market is at this exact moment.', val: ld ? fmt(ld.vix) : '—', sub: ld ? `${ld.date} · ${ld.data_source === 'live' ? '● live' : '⚠ fallback'}` : null, icon: '◈', sparks: [40,55,35,70,50,80,90,100], colors: SPARK_G, loading: latest.loading,  valColor: '#4ade80' },
-  { cls: 'sc-amber',  lbl: '5-Day Forecast', tip: 'This is where Volarix predicts the VIX will be in 5 trading days. The arrow shows whether it expects volatility to go up or down from where it is now.', val: pd ? `${fmt(pd.predicted_vix)} ${pd.direction === 'up' ? '↑' : pd.direction === 'down' ? '↓' : '→'}` : '—', sub: pd ? `${horizon}d · 90% CI` : null, icon: '◎', sparks: [100,85,75,65,55,45,38,30], colors: SPARK_A, loading: predict.loading, valColor: '#fbbf24' },
+  { cls: 'sc-amber',  lbl: '5-Day Forecast', tip: 'This is where Volarix predicts the VIX will be in 5 trading days. The arrow shows whether it expects volatility to go up or down from the last completed trading session used by the model.', val: pd ? `${fmt(pd.predicted_vix)} ${pd.direction === 'up' ? '↑' : pd.direction === 'down' ? '↓' : '→'}` : '—', sub: pd ? `${horizon}d · 90% CI` : null, icon: '◎', sparks: [100,85,75,65,55,45,38,30], colors: SPARK_A, loading: predict.loading, valColor: '#fbbf24' },
   { cls: 'sc-green',  lbl: 'Market Regime',  tip: 'Volarix classifies the market into three states. STABLE means things are calm. WATCH means stress is building and you should pay attention. ALERT means the market is in crisis mode.', val: regime, sub: ld ? `Sentiment ${fmt(ld.sentiment, 4)}` : null, icon: '◉', sparks: [28,30,25,28,22,20,18,18], colors: SPARK_G, loading: latest.loading,  valColor: '#4ade80' },
   { cls: 'sc-purple', lbl: 'CI Range',       tip: 'This is the range where the real VIX will most likely land. We are 90% confident the actual number will fall somewhere in here. A wider range means more uncertainty in the market right now.', val: pd ? `${fmt(pd.interval_lo)}–${fmt(pd.interval_hi)}` : '—', sub: '90% coverage', icon: '▤', sparks: [50,60,70,65,80,75,85,90], colors: SPARK_P, loading: predict.loading, valColor: '#c4b5fd' },
 ]
@@ -342,18 +342,19 @@ export default function OverviewPage({ latest, predict, horizon, setHorizon, las
               <span style={{ fontSize: isMobile ? 22 : 30, color: pd.direction === 'down' ? '#4ade80' : '#f87171', fontWeight: 700, marginBottom: 4 }}>{pd.direction === 'up' ? '↑' : pd.direction === 'down' ? '↓' : '→'}</span>
               <div style={{ marginBottom: 4 }}>
                 <div style={{ fontSize: 10, color: 'var(--text-2)', fontFamily: 'var(--font-mono)' }}>{horizon}-day prediction</div>
-                <div style={{ fontSize: 10, color: 'var(--text-2)', fontFamily: 'var(--font-mono)' }}>from {fmt(pd.current_vix)}</div>
+                <div style={{ fontSize: 10, color: 'var(--text-2)', fontFamily: 'var(--font-mono)' }}>Baseline {fmt(pd.current_vix)} · {pd.date || ld?.csv_date || 'Date unavailable'}</div>
+                <div style={{ fontSize: 10, color: 'var(--text-2)', fontFamily: 'var(--font-mono)' }}>Live VIX {fmt(ld?.vix)}</div>
               </div>
             </div>
             <div style={{ display: 'flex', gap: 8, marginBottom: 0, flexWrap: isMobile ? 'wrap' : 'nowrap' }}>
               {[
-                { label: '1-Day', h: 1, val: fmt(pd.predicted_vix * 0.97) },
-                { label: '5-Day', h: 5, val: fmt(pd.predicted_vix), star: true },
-                { label: '10-Day',h: 10,val: fmt(pd.predicted_vix * 0.92) },
+                { label: '1-Day', h: 1, val: horizon === 1 ? fmt(pd.predicted_vix) : 'View' },
+                { label: '5-Day', h: 5, val: horizon === 5 ? fmt(pd.predicted_vix) : 'View', star: true },
+                { label: '10-Day',h: 10,val: horizon === 10 ? fmt(pd.predicted_vix) : 'View' },
               ].map(({ label, h, val, star }) => (
                 <button key={h} onClick={() => setHorizon(h)} style={{ flex: 1, minWidth: isMobile ? 'calc(33% - 6px)' : 'auto', padding: '8px 14px', borderRadius: 9, border: '1px solid', cursor: 'pointer', transition: 'all 0.15s', background: horizon === h ? `${accentColor}22` : 'rgba(255,255,255,0.04)', borderColor: horizon === h ? `${accentColor}55` : 'var(--border)', boxShadow: horizon === h ? `0 0 12px ${accentColor}20` : 'none' }}>
                   <div style={{ fontSize: 9, fontFamily: 'var(--font-mono)', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 2, color: horizon === h ? accentText : 'var(--text-3)' }}>{label}{star ? ' ★' : ''}</div>
-                  <div style={{ fontSize: 15, fontWeight: 700, fontFamily: 'var(--font-mono)', color: horizon === h ? accentText : 'var(--text-2)' }}>{val} ↓</div>
+                  <div style={{ fontSize: 15, fontWeight: 700, fontFamily: 'var(--font-mono)', color: horizon === h ? accentText : 'var(--text-2)' }}>{val} {horizon === h ? (pd.direction === 'up' ? '↑' : pd.direction === 'down' ? '↓' : '→') : ''}</div>
                 </button>
               ))}
             </div>
