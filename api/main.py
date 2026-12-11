@@ -282,7 +282,12 @@ app = FastAPI(
 )
 
 app.state.limiter = limiter
-app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+def friendly_rate_limit(request: Request, exc: RateLimitExceeded):
+    if request.url.path in ("/ask", "/ask/upload"):
+        return JSONResponse(status_code=429, content={"detail": "You've reached the 10-request hourly limit for Volarix. Please try again when your limit resets."})
+    return _rate_limit_exceeded_handler(request, exc)
+
+app.add_exception_handler(RateLimitExceeded, friendly_rate_limit)
 
 app.add_middleware(
     CORSMiddleware,
@@ -565,13 +570,13 @@ def shap():
 
 
 @app.post("/ask", tags=["genai"])
-@limiter.limit("5/hour")
+@limiter.shared_limit("10/hour", scope="volarix_assistant")
 def ask(request: Request, body: AssistantRequest):
     return safe_json({"question": body.question, "answer": answer_assistant(body)})
 
 
 @app.post("/ask/upload", tags=["genai"])
-@limiter.limit("5/hour")
+@limiter.shared_limit("10/hour", scope="volarix_assistant")
 async def ask_upload(
     request: Request,
     file: UploadFile = File(...),
