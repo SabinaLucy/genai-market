@@ -1,0 +1,41 @@
+import unittest
+from unittest.mock import patch
+from types import SimpleNamespace
+import numpy as np
+import pandas as pd
+from fastapi.testclient import TestClient
+from api import main
+from src.ridge_forecast import fit_forecasts
+
+class APIAlignment(unittest.TestCase):
+    def test_api_responses(self):
+        frame = pd.read_csv("data/processed/master_df.csv", index_col="date", parse_dates=True)
+        forecasts = fit_forecasts(frame)
+        regime = {"regime": "ELEVATED", "regime_probabilities": {"LOW": .2, "ELEVATED": .7, "CRISIS": .1}}
+        drivers = {"top_drivers": [], "stability_rho": None, "granger_sig": []}
+        state = main.AppState()
+        state.master_df = frame
+        state.ridge_forecasts = forecasts
+        state.latest_vix_date = str(frame.index[-1].date())
+        state.expl_cache = {}
+        with patch.object(main, "state", state), patch.object(main, "_regime_predict_latest", return_value=regime), patch.object(main, "get_top_drivers", return_value=drivers), patch.object(main, "generate_bulletin", return_value="Test bulletin") as writer:
+            client = TestClient(main.app)
+            for h in (1, 5, 10):
+                response = client.post("/predict", json={"horizon": h})
+                self.assertEqual(response.status_code, 200, response.text)
+                data = response.json()
+                self.assertEqual(data["forecast_model"], "ridge_vix_only")
+                self.assertEqual(data["predicted_vix"], forecasts[h]["predicted_vix"])
+                self.assertEqual(data["current_vix"], round(float(frame.vix.iloc[-1]), 2))
+            response = client.get("/bulletin")
+            self.assertEqual(response.status_code, 200, response.text)
+            data = response.json()
+            self.assertEqual(data["predicted_vix"], forecasts[5]["predicted_vix"])
+            self.assertEqual(writer.call_args.args[0]["ci_lower"], forecasts[5]["interval_lo"])
+            self.assertEqual(writer.call_args.args[0]["regime_proba"], regime["regime_probabilities"])
+            self.assertEqual(client.get("/analogues").status_code, 200)
+            self.assertEqual(client.get("/shap").status_code, 200)
+            self.assertTrue(client.get("/health").json()["models_loaded"])
+
+if __name__ == "__main__":
+    unittest.main()

@@ -7,7 +7,6 @@ import os
 import numpy  as np
 import pandas as pd
 import joblib
-import torch
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -410,6 +409,7 @@ def build_prediction_dict(
     -------
     dict ready for generate_bulletin()
     """
+    import torch
     from src.explainability import get_top_drivers
     from src.analogues      import get_analogues
 

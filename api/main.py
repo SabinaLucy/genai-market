@@ -12,7 +12,6 @@ from typing import Any, Optional
 import joblib
 import numpy as np
 import pandas as pd
-import torch
 import yfinance as yf
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Request, Response, UploadFile, File, Form
@@ -30,7 +29,6 @@ import sys
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from src.ridge_forecast import fit_forecasts
-from src.modeling import LSTMModel, VIXDataset, predict
 from src.analogues import get_analogues, format_analogues_for_bulletin
 from src.explainability import load_explainability_cache, get_top_drivers
 from src.backtesting import run_full_backtest
@@ -43,7 +41,7 @@ from src.bulletin_generator import (
 
 HF_REPO_ID = "SabinaLucy/volarix-models"
 MODEL_TAG  = os.getenv("VOLARIX_MODEL_TAG", "").strip()
-DEVICE     = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+DEVICE = "cpu"
 VAL_END    = "2021-12-31"
 
 FEATURE_COLS = [
@@ -177,15 +175,10 @@ def _vix_to_regime(vix: float) -> str:
 
 class AppState:
     ridge_forecasts: dict = None
-    lstm_model      : LSTMModel    = None
-    lstm_config     : dict         = None
     regime_clf      : Any          = None
     regime_le       : Any          = None
     clf_feature_cols: list[str]    = None
-    conformal_data  : dict         = None
     expl_cache      : dict         = None
-    scaler          : Any          = None
-    scaler_features : list[str]    = None
     hmm_data        : dict         = None
     master_df       : pd.DataFrame = None
     test_df         : pd.DataFrame = None
@@ -223,47 +216,12 @@ async def lifespan(app: FastAPI):
     print(f"  master_df        {time.time()-t:.1f}s  ({len(state.master_df)} rows)")
 
     t = time.time()
-    scaler_path = hub_download("scaler.pkl")
-    state.scaler = joblib.load(scaler_path)
-    sf_path = hub_download("scaler_features.json")
-    with open(sf_path) as f:
-        state.scaler_features = json.load(f)
-    print(f"  scaler           {time.time()-t:.1f}s")
-
-    t = time.time()
-    cfg_path = hub_download("lstm_config.json")
-    with open(cfg_path) as f:
-        state.lstm_config = json.load(f)
-    state.lstm_model = LSTMModel(
-        input_size  = state.lstm_config["input_size"],
-        hidden_size = state.lstm_config["hidden_size"],
-        num_layers  = state.lstm_config["num_layers"],
-        dropout     = state.lstm_config["dropout"],
-        n_horizons  = state.lstm_config["n_horizons"],
-    ).to(DEVICE)
-    wt_path = hub_download("lstm_model.pt")
-    state.lstm_model.load_state_dict(torch.load(wt_path, map_location=DEVICE))
-    state.lstm_model.eval()
-    print(f"  LSTM             {time.time()-t:.1f}s  (best epoch {state.lstm_config.get('best_epoch')})")
-
-    t = time.time()
     clf_path = hub_download("regime_classifier.pkl")
     clf_bundle = joblib.load(clf_path)
     state.regime_clf        = clf_bundle["clf"]
     state.regime_le         = clf_bundle["le"]
     state.clf_feature_cols  = clf_bundle["feature_cols"]
     print(f"  regime clf       {time.time()-t:.1f}s")
-
-    t = time.time()
-    conf_path = hub_download("conformal_intervals.pkl")
-    state.conformal_data = joblib.load(conf_path)
-    # FIX 2 — log raw hat_q values at startup so we can diagnose calibration issues
-    for h, cm in state.conformal_data.get("conformal_models", {}).items():
-        raw_q    = cm.get("hat_q", "?")
-        clamped  = min(float(raw_q), HAT_Q_MAX) if isinstance(raw_q, (int, float)) else raw_q
-        flag     = "  *** CLAMPED ***" if isinstance(raw_q, (int, float)) and raw_q > HAT_Q_MAX else ""
-        print(f"    horizon {h:>2}d  hat_q={raw_q}  clamped_to={clamped}{flag}")
-    print(f"  conformal        {time.time()-t:.1f}s  (alpha={state.conformal_data.get('alpha', 0.1)})")
 
     t = time.time()
     expl_path = hub_download("explainability_cache.pkl")
@@ -355,41 +313,6 @@ def _get_latest_feature_vector() -> tuple[np.ndarray, pd.Timestamp]:
     latest_row  = state.master_df.iloc[-1]
     latest_date = state.master_df.index[-1]
     return latest_row[FEATURE_COLS].values.astype(np.float32), latest_date
-
-
-def _lstm_predict_latest(horizon: int = 5) -> dict:
-    h_idx = HORIZONS.index(horizon)
-    seq   = state.master_df[FEATURE_COLS].values[-60:].astype(np.float32)
-    x     = torch.tensor(seq).unsqueeze(0).to(DEVICE)
-
-    with torch.no_grad():
-        out, attn_w = state.lstm_model(x)
-
-    preds_log = out.cpu().numpy()[0]
-    attn      = attn_w.cpu().numpy()[0]
-    pred_vix  = float(np.exp(preds_log[h_idx]))
-
-    conf_model = state.conformal_data["conformal_models"][horizon]
-    raw_hat_q  = float(conf_model["hat_q"])
-
-    # FIX 2 — clamp before exponentiating so the interval is always finite
-    half_width = min(raw_hat_q, HAT_Q_MAX)
-
-    pred_log = float(preds_log[h_idx])
-    lo       = float(np.exp(pred_log - half_width))
-    hi       = float(np.exp(pred_log + half_width))
-
-    return {
-        "predicted_vix" : round(pred_vix, 2),
-        "interval_lo"   : round(lo, 2),
-        "interval_hi"   : round(hi, 2),
-        "interval_alpha": state.conformal_data.get("alpha", 0.1),
-        "confidence_pct": round((1 - state.conformal_data.get("alpha", 0.1)) * 100),
-        "attn_weights"  : attn.tolist(),
-        "preds_log_all" : preds_log.tolist(),
-        "hat_q_raw"     : round(raw_hat_q, 4),   # visible in /predict so you can debug calibration
-        "hat_q_clamped" : half_width != raw_hat_q,
-    }
 
 
 def _regime_predict_latest() -> dict:
