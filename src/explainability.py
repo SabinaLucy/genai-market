@@ -35,8 +35,7 @@ def get_top_drivers(
     """
     Return the top feature drivers for a given prediction context.
 
-    Combines XGBoost TreeExplainer SHAP (regime-specific) and
-    LSTM permutation importance (horizon-specific).
+    Reports historical class-specific XGBoost SHAP importance, not Ridge forecast attribution.
 
     Parameters
     ----------
@@ -57,10 +56,9 @@ def get_top_drivers(
     feature_cols     = cache["feature_cols"]
     clf_feature_cols = cache["clf_feature_cols"]
     xgb_shap         = cache["xgb_shap_values"]
-    lstm_imp         = cache["lstm_shap_per_horizon"]
     feat_means       = cache["feat_means"]
     granger_df       = cache.get("granger_df")
-    stability_rho    = cache.get("stability_rho")
+    stability_rho    = None  # Legacy cross-model stability is not Ridge evidence.
 
     drivers = []
 
@@ -80,23 +78,6 @@ def get_top_drivers(
             "shap_value": round(float(mean_abs_xgb[fi]), 4),
             "source"    : "xgb",
         })
-
-    #  LSTM permutation importance — horizon-specific
-    if horizon in lstm_imp:
-        mean_abs_lstm = np.abs(lstm_imp[horizon]).mean(axis=0)
-        existing      = {d["feature"] for d in drivers}
-        top_lstm      = [i for i in np.argsort(mean_abs_lstm)[::-1]
-                         if feature_cols[i] not in existing][:max(0, top_n - len(drivers))]
-        for fi in top_lstm:
-            fname = feature_cols[fi]
-            fval  = feature_vector[fi]
-            fmean = feat_means.get(fname, 0.0)
-            drivers.append({
-                "feature"   : fname,
-                "direction" : infer_direction(fname, fval, fmean),
-                "shap_value": round(float(mean_abs_lstm[fi]), 6),
-                "source"    : "lstm_perm",
-            })
 
     #  Granger-significant variables
     granger_sig = []
