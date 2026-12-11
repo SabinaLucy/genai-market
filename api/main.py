@@ -682,6 +682,8 @@ def get_headlines():
                 "source"     : a["source"]["name"],
                 "url"        : a["url"],
                 "publishedAt": a["publishedAt"],
+                "image_url"  : a.get("urlToImage"),
+                "description": a.get("description"),
             }
             for a in articles
             if a.get("title") and a["title"] != "[Removed]"
