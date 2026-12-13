@@ -29,7 +29,7 @@ import sys
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from src.ridge_forecast import fit_forecasts
-from src.analogues import get_analogues, format_analogues_for_bulletin
+from src.analogues import get_vix_analogues, format_analogues_for_bulletin
 from src.explainability import load_explainability_cache, get_top_drivers
 from src.backtesting import run_full_backtest
 from api.ask_assistant import AssistantRequest, answer as answer_assistant, attachment_from_upload
@@ -459,13 +459,7 @@ def bulletin(request: Request):
         feat_vec, latest_date = _get_latest_feature_vector()
         current_vix = float(state.master_df["vix"].iloc[-1])
 
-        analogues = get_analogues(
-            current_vector    = feat_vec,
-            historical_df     = state.master_df,
-            feature_cols      = FEATURE_COLS,
-            top_n             = 3,
-            current_date      = latest_date,
-        )
+        analogues = get_vix_analogues(state.master_df, latest_date, top_n=3)
         analogue_str = format_analogues_for_bulletin(analogues, top_n=2)
 
         drivers_out = get_top_drivers(
@@ -524,13 +518,7 @@ def analogues():
         raise HTTPException(503, "Data not loaded")
     try:
         feat_vec, latest_date = _get_latest_feature_vector()
-        results  = get_analogues(
-            current_vector    = feat_vec,
-            historical_df     = state.master_df,
-            feature_cols      = FEATURE_COLS,
-            top_n             = 3,
-            current_date      = latest_date,
-        )
+        results  = get_vix_analogues(state.master_df, latest_date, top_n=3)
         enriched = []
         for a in results:
             r = a.get("regime", "ELEVATED")
@@ -538,7 +526,8 @@ def analogues():
         return safe_json(_clean({
             "query_date": str(latest_date.date()),
             "analogues" : enriched,
-            "similarity_method": "unweighted_cosine",
+            "similarity_method": "standardized_vix_distance",
+            "similarity_definition": "1 / (1 + standardized RMS distance); not a probability",
         }))
     except Exception as exc:
         traceback.print_exc()
