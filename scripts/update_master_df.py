@@ -38,6 +38,23 @@ FRED_SERIES = {
     'm2sl':     'M2SL',
 }
 
+# Original StandardScaler fitted through 2018-12-31 (4758 observations).
+SCALER_PARAMS = {
+    'fedfunds': (1.7473308112652373, 1.9485150197304044),
+    'cpi': (213.4592330811265, 24.14466162661179),
+    'unrate': (6.007545187053384, 1.7785383436179762),
+    'gs10': (3.4847562000840693, 1.2105223537352925),
+    'indpro': (96.24851345102985, 4.8412689208175195),
+    'm2sl': (8848.707145859606, 2874.5437846761693),
+    'sentiment': (0.04693853676520114, 0.06845296199451109),
+}
+
+def scale_feature(col, value):
+    mean, scale = SCALER_PARAMS[col]
+    if not np.isfinite(value):
+        raise ValueError(f'Nonfinite raw feature: {col}')
+    return (value - mean) / scale
+
 NEWS_QUERY = (
     'stock market OR financial markets OR S&P 500 OR '
     'Federal Reserve OR inflation OR VIX OR recession OR '
@@ -119,7 +136,7 @@ def compute_finbert_sentiment(headlines: list[str]) -> float | None:
     """
     Run ProsusAI/finbert over headlines.
     Returns compound score = mean(positive_score - negative_score),
-    matching the Phase 2 FinBERT pipeline exactly.
+    using both class probabilities as in the original cleaning pipeline.
     """
     if not headlines:
         return None
@@ -132,17 +149,16 @@ def compute_finbert_sentiment(headlines: list[str]) -> float | None:
             tokenizer  = 'ProsusAI/finbert',
             device     = -1,        # CPU only on GitHub Actions
             truncation = True,
-            max_length = 512,
+            max_length = 128,
+            top_k = None,
         )
         scores = []
         for i in range(0, len(headlines), 32):
             batch = [h[:512] for h in headlines[i:i+32]]
             try:
                 for pred in finbert(batch):
-                    lbl   = pred['label'].lower()
-                    score = float(pred['score'])
-                    scores.append(score if lbl == 'positive' else
-                                  -score if lbl == 'negative' else 0.0)
+                    probs = {p['label'].lower(): float(p['score']) for p in pred}
+                    scores.append(probs['positive'] - probs['negative'])
             except Exception as e:
                 print(f'    batch error: {e}')
         if not scores:
@@ -280,13 +296,18 @@ def main():
         fred_vals = fetch_fred_values()
         for col, value in fred_vals.items():
             if col in df.columns:
-                df.loc[latest_market_day, col] = value
+                df.loc[latest_market_day, col] = scale_feature(col, value)
         headlines = fetch_headlines(latest_market_day.date())
         sentiment = compute_finbert_sentiment(headlines)
         if sentiment is not None and 'sentiment' in df.columns:
-            df.loc[latest_market_day, 'sentiment'] = sentiment
+            df.loc[latest_market_day, 'sentiment'] = scale_feature('sentiment', sentiment)
             if 'sentiment_source' in df.columns:
                 df.loc[latest_market_day, 'sentiment_source'] = 'finbert'
+
+    if not np.isfinite(df[list(SCALER_PARAMS)].to_numpy(dtype=float)).all():
+        raise RuntimeError('Nonfinite standardized features')
+    if (df['m2sl'].abs() > 100).any():
+        raise RuntimeError('Possible raw macro values in standardized dataset')
 
     # Recalculate from the earliest inserted date. Also repair the existing
     # last row, which previously copied stale log/return/regime values.
