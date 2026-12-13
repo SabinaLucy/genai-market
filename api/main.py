@@ -189,6 +189,7 @@ class AppState:
 
 
 state   = AppState()
+_latest_bulletin = None
 limiter = Limiter(key_func=get_remote_address)
 
 
@@ -502,6 +503,9 @@ def bulletin(request: Request):
         }
 
         bulletin_text = generate_bulletin(prediction_dict)
+        global _latest_bulletin
+        _latest_bulletin = {"date": prediction_dict["date"], "bulletin": bulletin_text,
+                            "generated_at": datetime.now(timezone.utc).isoformat()}
 
         return safe_json(_clean({
             **prediction_dict,
@@ -569,10 +573,23 @@ def shap():
         raise HTTPException(500, f"SHAP retrieval failed: {exc}")
 
 
+def _assistant_services():
+    return {
+        "market_snapshot": lambda: latest(Response()),
+        "forecast": lambda horizon: predict_endpoint(PredictRequest(horizon=horizon)),
+        "headlines": get_headlines,
+        "bulletin": lambda: _latest_bulletin or {"error": "No bulletin generated in this server session"},
+        "analogues": analogues,
+        "drivers": shap,
+        "history": lambda range: vix_history(range),
+        "backtest": backtest,
+    }
+
+
 @app.post("/ask", tags=["genai"])
 @limiter.shared_limit("10/hour", scope="volarix_assistant")
 def ask(request: Request, body: AssistantRequest):
-    return safe_json({"question": body.question, "answer": answer_assistant(body)})
+    return safe_json({"question": body.question, "answer": answer_assistant(body, services=_assistant_services())})
 
 
 @app.post("/ask/upload", tags=["genai"])
@@ -599,7 +616,9 @@ async def ask_upload(
     if len(data) > limit:
         raise HTTPException(413, "File too large")
     attachment = attachment_from_upload(file.filename or "", file.content_type, data)
-    return safe_json({"question": question, "answer": answer_assistant(body, attachment)})
+    from starlette.concurrency import run_in_threadpool
+    answer = await run_in_threadpool(answer_assistant, body, attachment, _assistant_services())
+    return safe_json({"question": question, "answer": answer})
 
 
 # Headlines cache — refreshes every hour to protect NewsAPI free tier (100 req/day)
