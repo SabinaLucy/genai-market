@@ -590,7 +590,9 @@ def shap():
 
 
 def _assistant_services():
+    from api.historical_stats import historical_stats
     return {
+        "historical_stats": lambda start_date, end_date: historical_stats(state.master_df, start_date, end_date),
         "market_snapshot": lambda: latest(Response()),
         "forecast": lambda horizon: predict_endpoint(PredictRequest(horizon=horizon)),
         "headlines": get_headlines,
