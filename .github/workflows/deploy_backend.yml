@@ -1,6 +1,8 @@
 name: Deploy Volarix Backend
 on:
   workflow_dispatch:
+  schedule:
+    - cron: '30 22 * * 1-5'
   push:
     branches: [main]
     paths:
@@ -37,7 +39,7 @@ jobs:
           main.state.master_df=pd.read_csv('data/processed/master_df.csv',index_col='date',parse_dates=True)
           main.state.ridge_forecasts=main.fit_forecasts(main.state.master_df)
           main.state.latest_vix_date=str(main.state.master_df.index[-1].date())
-          main._regime_predict_latest=lambda: {'regime':'ELEVATED','regime_probabilities':{'ELEVATED':1.0}}
+          main._regime_predict_latest=lambda: {'regime':'ELEVATED','regime_probabilities':{'ELEVATED':1.0},'observed_regime':main._vix_to_regime(float(main.state.master_df.vix.iloc[-1]))}
           client=TestClient(main.app)
           assert client.get('/health').json()['forecast_model']=='ridge_vix_only'
           for h in (1,5,10):
@@ -64,20 +66,21 @@ jobs:
           import os
           from huggingface_hub import HfApi, CommitOperationAdd
           api=HfApi(token=os.environ['HF_TOKEN'])
-          paths=['api/main.py','api/ask_assistant.py','api/ask_tools.py','src/bulletin_generator.py','src/explainability.py','src/ridge_forecast.py','scripts/update_master_df.py','data/processed/master_df.csv','requirements.deploy.txt']
-          api.create_commit(repo_id='SabinaLucy/volarix',repo_type='space',operations=[CommitOperationAdd(path_in_repo=p,path_or_fileobj=p) for p in paths],commit_message='Deploy validated Volarix Phase 2.2 backend')
+          paths=['api/main.py','api/ask_assistant.py','api/ask_tools.py','src/bulletin_generator.py','src/explainability.py','src/analogues.py','src/ridge_forecast.py','scripts/update_master_df.py','data/processed/master_df.csv','requirements.deploy.txt']
+          api.create_commit(repo_id='SabinaLucy/volarix',repo_type='space',operations=[CommitOperationAdd(path_in_repo=p,path_or_fileobj=p) for p in paths],commit_message='Deploy validated Volarix backend and dataset')
           PY
       - name: Verify live Ridge after Space rebuild
         run: |
           python - <<'PY'
-          import time, requests
+          import time, requests, pandas as pd
+          expected_date=str(pd.read_csv('data/processed/master_df.csv')['date'].iloc[-1])[:10]
           base='https://sabinalucy-volarix.hf.space'
           for i in range(120):
               try:
                   r=requests.get(base+'/health',timeout=15)
                   r.raise_for_status()
                   j=r.json()
-                  if j.get('models_loaded') and j.get('forecast_model')=='ridge_vix_only':
+                  if j.get('models_loaded') and j.get('forecast_model')=='ridge_vix_only' and j.get('latest_vix_date')==expected_date:
                       identity=requests.post(base+'/ask',json={'question':'Who are you?'},timeout=30)
                       identity.raise_for_status()
                       assert identity.json()['answer'].startswith('I am Volarix,')
