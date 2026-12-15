@@ -28,19 +28,19 @@ REGIME_LABELS = {
 REGIME_SYSTEM_PROMPTS = {
     'CRISIS': (
         'You are a senior risk analyst writing a concise, urgent market stress bulletin. '
-        'Conditions are critical. Use precise, direct language. No filler phrases. '
+        'The forecast regime is CRISIS; do not imply current conditions are critical. Use precise, direct language. No filler phrases. '
         'The reader needs actionable information immediately. Keep each section tight. '
         'Respond in plain prose only. Do not use markdown, headers, bullet points, or bold text.'
     ),
     'ELEVATED': (
         'You are a senior risk analyst writing a balanced market stress bulletin. '
-        'Conditions are elevated but not critical. Use measured, professional language. '
+        'The forecast regime is ELEVATED; distinguish observed conditions. Use measured, professional language. '
         'Balance context with clarity. Be specific about drivers and uncertainty. '
         'Respond in plain prose only. Do not use markdown, headers, bullet points, or bold text.'
     ),
     'LOW': (
         'You are a senior risk analyst writing an informational market stress bulletin. '
-        'Conditions are calm. Provide context and historical perspective. '
+        'The forecast regime is LOW; distinguish observed conditions. Provide context and historical perspective. '
         'Use clear, professional language. Acknowledge uncertainty without alarm. '
         'Respond in plain prose only. Do not use markdown, headers, bullet points, or bold text.'
     ),
@@ -94,7 +94,8 @@ def _get_client():
             'ANTHROPIC_API_KEY not found in .env — set BULLETIN_BACKEND=ollama '
             'for local use or add the key for deployed use.'
         )
-    return anthropic.Anthropic(api_key=api_key), 'claude'
+    from src.ai_budget import BudgetedClient
+    return BudgetedClient(anthropic.Anthropic(api_key=api_key, max_retries=0, timeout=30.0)), 'claude'
 
 
 def _call_llm(system_prompt: str, user_prompt: str) -> str:
@@ -178,7 +179,7 @@ def generate_bulletin(prediction_dict: dict, use_cache: bool = True) -> str:
     if use_cache:
         cache_key = _make_cache_key(prediction_dict)
         if cache_key in _bulletin_cache:
-            return _bulletin_cache[cache_key] + '\n\n[CACHED]'
+            return _bulletin_cache[cache_key]
 
     regime      = prediction_dict.get('regime', 'ELEVATED')
     pred_vix    = float(prediction_dict.get('predicted_vix', 20.0))
@@ -188,14 +189,15 @@ def generate_bulletin(prediction_dict: dict, use_cache: bool = True) -> str:
     ci_cov      = int(prediction_dict.get('ci_coverage', 0.90) * 100)
     horizon     = int(prediction_dict.get('horizon', 5))
     week_of     = prediction_dict.get('week_of', 'current week')
-    direction   = 'increase' if pred_vix > curr_vix else 'decrease'
+    direction   = 'increase' if pred_vix > curr_vix else ('decrease' if pred_vix < curr_vix else 'remain unchanged')
     change_pts  = abs(pred_vix - curr_vix)
     regime_lbl  = REGIME_LABELS.get(regime, '[UNKNOWN]')
 
     drivers      = prediction_dict.get('top_drivers', [])
+    driver_scope = ('Local regime classifier raw margin contributions' if prediction_dict.get('explanation_is_local') else 'Historical importance or unavailable; see supplied drivers')
     driver_lines = '\n'.join(
         f"  {i+1}. {d['feature']} — {d['direction']} "
-        f"(importance: {d['shap_value']:.4f})"
+        f"(SHAP: {d['shap_value']:.4f})"
         for i, d in enumerate(drivers)
     )
 
@@ -219,35 +221,36 @@ no bullet points, no bold text, and no headers inside section text.
 INPUT DATA (use these numbers exactly — do not invent or modify any values):
   Week of              : {week_of}
   Forecast horizon     : t+{horizon} ({horizon} trading days)
-  Current VIX          : {curr_vix:.1f}
+  Latest completed daily VIX close on {week_of} : {curr_vix:.2f}
   Predicted VIX        : {pred_vix:.1f} (expected to {direction} by {change_pts:.1f} points)
   {ci_cov}% confidence interval: [{ci_lower:.1f}, {ci_upper:.1f}]
-  Regime               : {regime} {regime_lbl}
-  Regime probabilities : {proba_str}
-  Historical regime classifier importance (not forecast attribution):
+  Observed regime at daily close: {prediction_dict.get('observed_regime', 'Not available')}
+  Predicted regime five trading days ahead: {regime} {regime_lbl}
+  Uncalibrated forecast regime probabilities : {proba_str}
+  {driver_scope} (not Ridge forecast attribution):
 {driver_lines}
   Historical analogues : {analogues_str}
 
 OUTPUT FORMAT (use exactly these section headers, one blank line between sections):
 
 WEEKLY MARKET STRESS BULLETIN
-Week of {week_of} | Risk Level: {regime} {regime_lbl}
+Week of {week_of} | Forecast Risk Level: {regime} {regime_lbl}
 {'━' * 55}
 
 SUMMARY
-[2-3 sentences. State predicted VIX, direction, confidence interval, and regime. Be specific.]
+[2-3 sentences. State the dated daily close (not live VIX), predicted VIX, direction, interval, observed regime and five-day predicted regime separately. Never present forecast regime as current conditions.]
 
 KEY DRIVERS
-[3 numbered items. One sentence each. Describe supplied historical regime-classifier importance, not causal effects or Ridge forecast drivers. If unavailable, say so.]
+[3 numbered items. One sentence each. Describe supplied regime-classifier explanation according to its scope. Local signed values support or oppose the raw class margin, not probability changes, causal effects or Ridge forecast drivers. If unavailable, say so.]
 
 HISTORICAL CONTEXT
-[2-3 sentences. Reference the analogue periods provided. Connect to current conditions.]
+[2-3 sentences. Reference the exact analogue dates and available observed historical outcomes. Connect to current VIX patterns without implying that historical outcomes predict future returns or volatility.]
 
 UNCERTAINTY
 [2 sentences. Reference the confidence interval width. Describe what it implies for risk assessment.]
 
 SIGNAL
-[1-2 sentences. State what the regime classification implies for risk positioning. Be direct.]
+[1-2 sentences. Describe forecast regime implications for monitoring risk, not trading instructions. Do not imply calibrated probabilities or certainty.]
 
 DISCLAIMER
 This bulletin is generated by an automated quantitative system and does not constitute \

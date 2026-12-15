@@ -30,7 +30,7 @@ sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from src.ridge_forecast import fit_forecasts
 from src.analogues import get_vix_analogues, format_analogues_for_bulletin
-from src.explainability import load_explainability_cache, get_top_drivers
+from src.explainability import load_explainability_cache, get_top_drivers, classifier_snapshot, local_regime_drivers
 from src.backtesting import run_full_backtest
 from api.ask_assistant import AssistantRequest, answer as answer_assistant, attachment_from_upload
 from src.bulletin_generator import (
@@ -141,20 +141,25 @@ def hub_download(filename: str) -> str:
 
 def _fetch_live_vix() -> tuple[float | None, str | None]:
     """
-    Fetch today's VIX close from Yahoo Finance.
+    Fetch the latest available intraday VIX observation from Yahoo Finance.
 
-    Uses ticker.history(period='5d') which is lightweight — no full download.
+    Uses one-minute observations; provider delays may apply.
     Returns (vix_value, date_str) on success, (None, None) on any failure.
     The timeout is short so /latest stays fast even when Yahoo is slow.
     """
     try:
         ticker = yf.Ticker("^VIX")
-        hist   = ticker.history(period="5d", timeout=LIVE_VIX_TIMEOUT_SECS)
+        hist   = ticker.history(period="5d", interval="1m", timeout=LIVE_VIX_TIMEOUT_SECS)
         if hist.empty:
             print("  [live VIX] empty response from Yahoo Finance")
             return None, None
-        vix_value = round(float(hist["Close"].iloc[-1]), 2)
-        date_str  = str(hist.index[-1].date())
+        close = hist["Close"].dropna().sort_index()
+        if close.empty:
+            return None, None
+        vix_value = round(float(close.iloc[-1]), 2)
+        if not np.isfinite(vix_value) or vix_value <= 0:
+            return None, None
+        date_str = close.index[-1].isoformat()
         print(f"  [live VIX] {vix_value} on {date_str}")
         return vix_value, date_str
     except Exception as exc:
@@ -322,9 +327,7 @@ def _get_latest_feature_vector() -> tuple[np.ndarray, pd.Timestamp]:
 
 
 def _regime_predict_latest() -> dict:
-    feat_vec = state.master_df[state.clf_feature_cols].iloc[-1].values.reshape(1, -1)
-    proba    = state.regime_clf.predict_proba(feat_vec)[0]
-    classes  = list(state.regime_le.classes_)
+    _, classes, proba = classifier_snapshot(state.regime_clf, state.regime_le, state.clf_feature_cols, state.master_df.iloc[-1])
     pred_cls = classes[int(np.argmax(proba))]
     prob_map = {cls: round(float(p), 4) for cls, p in zip(classes, proba)}
     return {"regime": pred_cls, "regime_probabilities": prob_map,
@@ -385,16 +388,17 @@ def latest(response: Response):
 
     live_vix, live_date = _fetch_live_vix()
 
-    if live_vix is not None:
+    csv_date = str(state.master_df.index[-1].date())
+    if live_vix is not None and live_date and live_date[:10] >= csv_date:
         current_vix = live_vix
-        date_str    = live_date
+        date_str    = live_date[:10]
         regime_str  = _vix_to_regime(live_vix)
         data_source = "live"
     else:
         row         = state.master_df.iloc[-1]
         date_str    = str(state.master_df.index[-1].date())
         current_vix = round(float(row["vix"]), 2)
-        regime_str  = str(row.get("regime_label", "ELEVATED"))
+        regime_str  = _vix_to_regime(current_vix)
         data_source = "csv_fallback"
 
     response.headers["Cache-Control"] = "public, max-age=60"
@@ -409,6 +413,9 @@ def latest(response: Response):
         **regime_payload(regime_str),
         "sentiment"  : round(float(state.master_df["sentiment"].iloc[-1]), 4),
         "data_source": data_source,
+        "vix_observation_timestamp": live_date if data_source == "live" else None,
+        "vix_data_frequency": "intraday" if data_source == "live" else "daily_close",
+        "vix_realtime_guaranteed": False,
         "csv_date"   : state.latest_vix_date,
         "forecast_origin_vix": round(float(state.master_df["vix"].iloc[-1]),2),
     })
@@ -458,6 +465,10 @@ def predict_endpoint(req: PredictRequest):
 @app.get("/bulletin", tags=["genai"])
 @limiter.limit("5/hour")
 def bulletin(request: Request):
+    return safe_json(_build_current_bulletin())
+
+
+def _build_current_bulletin():
     if state.ridge_forecasts is None:
         raise HTTPException(503, "Model not loaded")
     try:
@@ -470,14 +481,7 @@ def bulletin(request: Request):
         analogues = get_vix_analogues(state.master_df, latest_date, top_n=3)
         analogue_str = format_analogues_for_bulletin(analogues, top_n=2)
 
-        drivers_out = get_top_drivers(
-            feature_vector = feat_vec,
-            current_regime = reg_out["regime"],
-            horizon        = horizon,
-            top_n          = 3,
-            cache          = state.expl_cache,
-            le             = state.regime_le,
-        )
+        drivers_out = _local_explanation(3)
 
         prediction_dict = {
             "date"                : str(latest_date.date()),
@@ -495,10 +499,7 @@ def bulletin(request: Request):
             "regime_probability_scope": "five_trading_day_target_regime",
             "regime_probability_calibrated": False,
             "observed_regime": reg_out["observed_regime"],
-            "top_drivers"         : drivers_out["top_drivers"],
-            "explanation_scope": "historical_regime_classifier_importance",
-            "explanation_horizon_trading_days": 5,
-            "explanation_is_local": False,
+            **drivers_out,
             "week_of": str(latest_date.date()),
             "horizon": horizon,
             "ci_lower": ridge_out["interval_lo"],
@@ -510,20 +511,22 @@ def bulletin(request: Request):
             "sentiment"           : round(float(state.master_df["sentiment"].iloc[-1]), 4),
         }
 
-        bulletin_text = generate_bulletin(prediction_dict)
         global _latest_bulletin
-        _latest_bulletin = {"date": prediction_dict["date"], "bulletin": bulletin_text,
-                            "generated_at": datetime.now(timezone.utc).isoformat()}
-
-        return safe_json(_clean({
+        if _latest_bulletin and _latest_bulletin.get("date") == prediction_dict["date"]:
+            return _latest_bulletin
+        bulletin_text = generate_bulletin(prediction_dict)
+        _latest_bulletin = _clean({
             **prediction_dict,
             **regime_payload(reg_out["regime"]),
             "bulletin"    : bulletin_text,
             "generated_at": datetime.now(timezone.utc).isoformat(),
-        }))
-    except Exception as exc:
+        })
+        return _latest_bulletin
+    except HTTPException:
+        raise
+    except Exception:
         traceback.print_exc()
-        raise HTTPException(500, f"Bulletin generation failed: {exc}")
+        raise HTTPException(500, "Bulletin generation failed")
 
 
 @app.get("/analogues", tags=["forecast"])
@@ -548,30 +551,40 @@ def analogues():
         raise HTTPException(500, f"Analogue search failed: {exc}")
 
 
+
+def _local_explanation(top_n):
+    try:
+        return local_regime_drivers(state.regime_clf, state.regime_le,
+                                    state.clf_feature_cols, state.master_df.iloc[-1], top_n)
+    except Exception:
+        traceback.print_exc()
+        return {"top_drivers": [], "explanation_status": "unavailable",
+                "explanation_scope": "local_regime_classifier_margin",
+                "explanation_is_local": False, "explanation_horizon_trading_days": 5}
+
 @app.get("/shap", tags=["explainability"])
 def shap():
-    if state.expl_cache is None:
-        raise HTTPException(503, "Explainability cache not loaded")
+    if state.master_df is None:
+        raise HTTPException(503, "Data not loaded")
     try:
         feat_vec, _ = _get_latest_feature_vector()
         reg_out     = _regime_predict_latest()
-        drivers     = get_top_drivers(
-            feature_vector = feat_vec,
-            current_regime = reg_out["regime"],
-            horizon        = 5,
-            top_n          = 5,
-            cache          = state.expl_cache,
-            le             = state.regime_le,
-        )
+        drivers = _local_explanation(5)
+        historical = None
+        if state.expl_cache is not None:
+            try:
+                historical = get_top_drivers(feat_vec, reg_out["regime"], 5, 5,
+                                             state.expl_cache, state.regime_le)
+            except Exception:
+                traceback.print_exc()
         return safe_json(_clean({
             "date"         : state.latest_vix_date,
             **regime_payload(reg_out["regime"]),
-            "top_drivers"  : drivers["top_drivers"],
-            "explanation_scope": "historical_regime_classifier_importance",
-            "explanation_horizon_trading_days": 5,
-            "explanation_is_local": False,
-            "stability_rho": drivers.get("stability_rho"),
-            "granger_sig"  : drivers.get("granger_sig", []),
+            **reg_out,
+            **drivers,
+            "historical_importance": historical,
+            "stability_rho": None,
+            "granger_sig": historical.get("granger_sig", []) if historical else [],
         }))
     except Exception as exc:
         traceback.print_exc()
@@ -579,11 +592,13 @@ def shap():
 
 
 def _assistant_services():
+    from api.historical_stats import historical_stats
     return {
+        "historical_stats": lambda start_date, end_date: historical_stats(state.master_df, start_date, end_date),
         "market_snapshot": lambda: latest(Response()),
         "forecast": lambda horizon: predict_endpoint(PredictRequest(horizon=horizon)),
         "headlines": get_headlines,
-        "bulletin": lambda: _latest_bulletin or {"error": "No bulletin generated in this server session"},
+        "bulletin": _build_current_bulletin,
         "analogues": analogues,
         "drivers": shap,
         "history": lambda range: vix_history(range),
