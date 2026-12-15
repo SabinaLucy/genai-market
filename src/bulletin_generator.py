@@ -94,7 +94,8 @@ def _get_client():
             'ANTHROPIC_API_KEY not found in .env — set BULLETIN_BACKEND=ollama '
             'for local use or add the key for deployed use.'
         )
-    return anthropic.Anthropic(api_key=api_key), 'claude'
+    from src.ai_budget import BudgetedClient
+    return BudgetedClient(anthropic.Anthropic(api_key=api_key, max_retries=0, timeout=30.0)), 'claude'
 
 
 def _call_llm(system_prompt: str, user_prompt: str) -> str:
