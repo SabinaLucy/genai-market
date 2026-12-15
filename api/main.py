@@ -327,7 +327,11 @@ def _regime_predict_latest() -> dict:
     classes  = list(state.regime_le.classes_)
     pred_cls = classes[int(np.argmax(proba))]
     prob_map = {cls: round(float(p), 4) for cls, p in zip(classes, proba)}
-    return {"regime": pred_cls, "regime_probabilities": prob_map}
+    return {"regime": pred_cls, "regime_probabilities": prob_map,
+            "regime_horizon_trading_days": 5,
+            "regime_probability_scope": "five_trading_day_target_regime",
+            "regime_probability_calibrated": False,
+            "observed_regime": _vix_to_regime(float(state.master_df["vix"].iloc[-1]))}
 
 
 
@@ -441,6 +445,10 @@ def predict_endpoint(req: PredictRequest):
             "hat_q_clamped"       : ridge_out["hat_q_clamped"],
             **regime_payload(regime_out["regime"]),
             "regime_probabilities": regime_out["regime_probabilities"],
+            "regime_horizon_trading_days": 5,
+            "regime_probability_scope": "five_trading_day_target_regime",
+            "regime_probability_calibrated": False,
+            "observed_regime": regime_out["observed_regime"],
         }))
     except Exception as exc:
         traceback.print_exc()
@@ -483,8 +491,14 @@ def bulletin(request: Request):
             "confidence_pct"      : ridge_out["confidence_pct"],
             "regime"              : reg_out["regime"],
             "regime_probabilities": reg_out["regime_probabilities"],
+            "regime_horizon_trading_days": 5,
+            "regime_probability_scope": "five_trading_day_target_regime",
+            "regime_probability_calibrated": False,
+            "observed_regime": reg_out["observed_regime"],
             "top_drivers"         : drivers_out["top_drivers"],
             "explanation_scope": "historical_regime_classifier_importance",
+            "explanation_horizon_trading_days": 5,
+            "explanation_is_local": False,
             "week_of": str(latest_date.date()),
             "horizon": horizon,
             "ci_lower": ridge_out["interval_lo"],
@@ -554,6 +568,8 @@ def shap():
             **regime_payload(reg_out["regime"]),
             "top_drivers"  : drivers["top_drivers"],
             "explanation_scope": "historical_regime_classifier_importance",
+            "explanation_horizon_trading_days": 5,
+            "explanation_is_local": False,
             "stability_rho": drivers.get("stability_rho"),
             "granger_sig"  : drivers.get("granger_sig", []),
         }))
