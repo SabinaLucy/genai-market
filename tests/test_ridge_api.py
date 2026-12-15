@@ -18,7 +18,7 @@ class APIAlignment(unittest.TestCase):
         state.ridge_forecasts = forecasts
         state.latest_vix_date = str(frame.index[-1].date())
         state.expl_cache = {}
-        with patch.object(main, "state", state), patch.object(main, "_regime_predict_latest", return_value=regime), patch.object(main, "get_top_drivers", return_value=drivers), patch.object(main, "generate_bulletin", return_value="Test bulletin") as writer:
+        with patch.object(main, "state", state), patch.object(main, "_regime_predict_latest", return_value=regime), patch.object(main, "_local_explanation", return_value={**drivers, "explanation_is_local": True, "explanation_status": "available", "explanation_scope": "local_regime_classifier_margin"}), patch.object(main, "generate_bulletin", return_value="Test bulletin") as writer:
             client = TestClient(main.app)
             for h in (1, 5, 10):
                 response = client.post("/predict", json={"horizon": h})
@@ -37,7 +37,11 @@ class APIAlignment(unittest.TestCase):
             self.assertEqual(writer.call_args.args[0]["ci_lower"], forecasts[5]["interval_lo"])
             self.assertEqual(writer.call_args.args[0]["regime_proba"], regime["regime_probabilities"])
             self.assertEqual(client.get("/analogues").status_code, 200)
-            self.assertEqual(client.get("/shap").status_code, 200)
+            shap_response = client.get("/shap")
+            self.assertEqual(shap_response.status_code, 200)
+            self.assertTrue(shap_response.json()["explanation_is_local"])
+            self.assertEqual(shap_response.json()["explanation_status"], "available")
+            self.assertTrue(writer.call_args.args[0]["explanation_is_local"])
             self.assertTrue(client.get("/health").json()["models_loaded"])
 
 if __name__ == "__main__":
