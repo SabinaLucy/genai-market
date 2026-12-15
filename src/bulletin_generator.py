@@ -242,7 +242,7 @@ KEY DRIVERS
 [3 numbered items. One sentence each. Describe supplied regime-classifier explanation according to its scope. Local signed values support or oppose the raw class margin, not probability changes, causal effects or Ridge forecast drivers. If unavailable, say so.]
 
 HISTORICAL CONTEXT
-[2-3 sentences. Reference the analogue periods provided. Connect to current conditions.]
+[2-3 sentences. Reference the exact analogue dates and available observed historical outcomes. Connect to current VIX patterns without implying that historical outcomes predict future returns or volatility.]
 
 UNCERTAINTY
 [2 sentences. Reference the confidence interval width. Describe what it implies for risk assessment.]
