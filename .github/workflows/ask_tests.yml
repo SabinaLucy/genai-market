@@ -17,3 +17,22 @@ jobs:
       - run: pip install -r requirements.deploy.txt newsapi-python
       - run: python -m py_compile api/main.py api/ask_assistant.py api/ask_tools.py
       - run: python -m unittest discover -s tests -p 'test_*.py'
+      - name: Validate actual regime classifier (read only)
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          python - <<'PY'
+          import joblib, pandas as pd, numpy as np
+          from huggingface_hub import hf_hub_download
+          from src.explainability import classifier_snapshot, local_regime_drivers
+          bundle = joblib.load(hf_hub_download("SabinaLucy/volarix-models", "regime_classifier.pkl"))
+          frame = pd.read_csv("data/processed/master_df.csv", index_col="date", parse_dates=True)
+          clf, le, cols = bundle["clf"], bundle["le"], bundle["feature_cols"]
+          for date, row in frame.tail(20).iterrows():
+              x, labels, p = classifier_snapshot(clf, le, cols, row)
+              out = local_regime_drivers(clf, le, cols, row)
+              assert out["explained_regime"] == labels[np.argmax(p)]
+              assert np.isclose(out["base_value"] + sum(out["all_contributions"].values()), out["model_output"], atol=1e-4)
+              print(date.date(), dict(zip(labels, p.tolist())), out["explanation_status"])
+          print("Actual artifact: 20 observations validated")
+          PY
