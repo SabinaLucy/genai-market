@@ -34,5 +34,23 @@ jobs:
               assert out["explained_regime"] == labels[np.argmax(p)]
               assert np.isclose(out["base_value"] + sum(out["all_contributions"].values()), out["model_output"], atol=1e-4)
               print(date.date(), dict(zip(labels, p.tolist())), out["explanation_status"])
-          print("Actual artifact: 20 observations validated")
+          from api import main
+          from fastapi.testclient import TestClient
+          from unittest.mock import patch
+          main.state.master_df = frame
+          main.state.latest_vix_date = str(frame.index[-1].date())
+          main.state.regime_clf, main.state.regime_le, main.state.clf_feature_cols = clf, le, cols
+          main.state.ridge_forecasts = main.fit_forecasts(frame)
+          client = TestClient(main.app)
+          response = client.get("/shap")
+          assert response.status_code == 200, response.text
+          payload = response.json()
+          assert payload["explanation_is_local"] and payload["explanation_status"] == "available", payload
+          assert payload["top_drivers"] and payload["explained_regime"] == payload["regime"]
+          with patch.object(main, "generate_bulletin", return_value="Validation bulletin") as writer:
+              response = client.get("/bulletin")
+              assert response.status_code == 200, response.text
+              assert writer.call_args.args[0]["explanation_is_local"]
+              assert response.json()["explanation_status"] == "available"
+          print("Actual artifact and API integration validated:", len(frame.tail(20)), "observations")
           PY
