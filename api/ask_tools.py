@@ -1,9 +1,11 @@
 """Bounded read-only tool execution for Ask Volarix."""
 import json
+from api.platform_knowledge import PLATFORM, platform_knowledge, _PAGES
 
 TOOLS = [
     {"name": name, "description": description, "input_schema": schema}
     for name, description, schema in [
+        ("platform_knowledge", "Verified platform features, limitations and navigation identifiers.", {"type":"object","properties":{"page":{"type":"string","enum":list(_PAGES)}},"additionalProperties":False}),
         ("market_snapshot", "Latest available VIX observation, date, source and observed regime.", {"type":"object","properties":{},"additionalProperties":False}),
         ("forecast", "Actual Volarix forecast and calibrated interval for one supported horizon. Call for each requested horizon.", {"type":"object","properties":{"horizon":{"type":"integer","enum":[1,5,10]}},"required":["horizon"],"additionalProperties":False}),
         ("headlines", "Latest available financial headlines, dates and source URLs; not full articles.", {"type":"object","properties":{},"additionalProperties":False}),
@@ -15,20 +17,12 @@ TOOLS = [
     ]
 ]
 
-PLATFORM = """Volarix is an educational portfolio project, not a trading service.
-Overview presents market conditions and forecasts. Regime Analysis explains market stress,
-historical comparisons and regime drivers. Market Explorer explores historical VIX data
-and compares periods. Ask Volarix answers questions and supports image and PDF uploads.
-My Workspace organizes personal research widgets. The redesign removes Research Lab.
-Interface availability may vary by deployed version. Do not invent controls or saved user data.
-Public project: https://github.com/SabinaLucy/genai-market
-Developer portfolio: https://sabinabimbi.dev
-VIX regimes based on observed VIX thresholds: LOW below 20, ELEVATED from 20 to below 30,
-CRISIS at 30 or above. Forecast classifier output can differ from latest observed regime.
-Forecast horizons are 1, 5 and 10 days; distinguish forecast origin from latest observation.
-"""
 
 def execute(name, arguments, services):
+    if name == "platform_knowledge":
+        if not isinstance(arguments, dict) or set(arguments) - {"page"} or ("page" in arguments and not isinstance(arguments["page"], str)):
+            return {"error": "Invalid platform request"}
+        return platform_knowledge(arguments.get("page"))
     if name not in services or not isinstance(arguments, dict):
         return {"error": "Tool unavailable"}
     if name == "forecast":
