@@ -266,6 +266,28 @@ def update_derived_features(df: pd.DataFrame, from_date: pd.Timestamp) -> pd.Dat
     return df
 
 
+def append_raw_observation(observation, path=None):
+    path = RAW_LOG if path is None else path
+    payload = json.dumps(observation, allow_nan=False)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open('a', encoding='utf-8') as log:
+        log.write(payload + '\n')
+
+
+def collect_morning_snapshot(now):
+    headlines = fetch_headlines(now.date())
+    sentiment = compute_finbert_sentiment(headlines)
+    append_raw_observation({
+        'kind': 'morning_snapshot',
+        'collected_at': now.isoformat(),
+        'market_date': None,
+        'macro_raw': fetch_fred_values(),
+        'headlines': headlines,
+        'sentiment_raw': sentiment,
+        'sentiment_status': 'finbert' if sentiment is not None else 'unavailable',
+    })
+
+
 def main():
     print(f'=== Daily master_df reconciliation — {date.today()} ===')
     if not CSV.exists():
@@ -363,10 +385,10 @@ def main():
     tmp = CSV.with_suffix('.csv.tmp')
     df.to_csv(tmp)
     if raw_observation is not None:
-        RAW_LOG.parent.mkdir(parents=True, exist_ok=True)
-        with RAW_LOG.open('a', encoding='utf-8') as log:
-            log.write(json.dumps(raw_observation, allow_nan=False) + '\n')
+        append_raw_observation(raw_observation)
     tmp.replace(CSV)
+    if os.getenv('VOLARIX_MORNING_REFRESH') == 'true':
+        collect_morning_snapshot(now)
     print(f'Validated and saved: {len(df)} rows (+{len(new_dates)}), latest {df.index.max().date()}')
 
 
