@@ -9,7 +9,7 @@ TOOLS = [
         ("headlines", "Latest available financial headlines, dates and source URLs; not full articles.", {"type":"object","properties":{},"additionalProperties":False}),
         ("bulletin", "Most recently generated bulletin in this server process, if available.", {"type":"object","properties":{},"additionalProperties":False}),
         ("analogues", "Historical market comparisons.", {"type":"object","properties":{},"additionalProperties":False}),
-        ("drivers", "Historical regime classifier feature importance, not causal forecast attribution.", {"type":"object","properties":{},"additionalProperties":False}),
+        ("drivers", "Local five-day regime classifier SHAP in raw margin units when available; historical importance separately; not causal or Ridge attribution.", {"type":"object","properties":{},"additionalProperties":False}),
         ("history", "Historical VIX observations.", {"type":"object","properties":{"range":{"type":"string","enum":["7D","30D","90D","1Y"]}},"required":["range"],"additionalProperties":False}),
         ("backtest", "Historical strategy evaluation, not future returns.", {"type":"object","properties":{},"additionalProperties":False}),
     ]
