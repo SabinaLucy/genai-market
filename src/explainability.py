@@ -96,3 +96,61 @@ def get_top_drivers(
         "stability_rho"  : round(float(stability_rho), 4) if stability_rho else None,
         "granger_sig"    : list(set(granger_sig)),
     }
+
+def classifier_snapshot(clf, le, feature_cols, row):
+    """Use the fitted estimator's class order and exact training feature order."""
+    cols = list(feature_cols)
+    if not cols or len(set(cols)) != len(cols):
+        raise ValueError("Invalid classifier feature schema")
+    names = getattr(clf, "feature_names_in_", None)
+    if names is not None and list(names) != cols:
+        raise ValueError("Classifier feature order mismatch")
+    x = row.loc[cols].to_numpy(dtype=float).reshape(1, -1)
+    if not np.isfinite(x).all():
+        raise ValueError("Nonfinite classifier features")
+    labels = list(le.inverse_transform(np.asarray(clf.classes_)))
+    if len(labels) != 3 or set(labels) != set(REGIME_ORDER):
+        raise ValueError("Unexpected classifier classes")
+    p = np.asarray(clf.predict_proba(x), dtype=float)
+    if p.shape != (1, len(labels)) or not np.isfinite(p).all() or (p < 0).any() or (p > 1).any() or not np.isclose(p.sum(), 1):
+        raise ValueError("Invalid classifier probabilities")
+    return x, labels, p[0]
+
+
+def local_regime_drivers(clf, le, feature_cols, row, top_n=5):
+    """Exact XGBoost TreeSHAP in raw margin units, verified against inference."""
+    import xgboost as xgb
+    x, labels, p = classifier_snapshot(clf, le, feature_cols, row)
+    idx = int(np.argmax(p))
+    booster = clf.get_booster()
+    matrix = xgb.DMatrix(x, feature_names=booster.feature_names)
+    best = getattr(clf, "best_iteration", None)
+    iteration_range = (0, best + 1) if best is not None else (0, 0)
+    contrib = np.asarray(booster.predict(matrix, pred_contribs=True,
+                         strict_shape=True, iteration_range=iteration_range))
+    margins = np.asarray(booster.predict(matrix, output_margin=True,
+                         strict_shape=True, iteration_range=iteration_range))
+    if contrib.shape != (1, len(labels), len(feature_cols) + 1) or margins.shape != (1, len(labels)):
+        raise ValueError("Unexpected TreeSHAP output shape")
+    if not np.isfinite(contrib).all() or not np.allclose(contrib.sum(axis=-1), margins, atol=1e-4, rtol=1e-5):
+        raise ValueError("TreeSHAP additivity check failed")
+    exp = np.exp(margins[0] - margins[0].max())
+    if not np.allclose(exp / exp.sum(), p, atol=1e-5):
+        raise ValueError("Explained margins do not match classifier probabilities")
+    values = contrib[0, idx, :-1]
+    order = np.argsort(-np.abs(values))[:top_n]
+    return {
+        "top_drivers": [{"feature": feature_cols[i],
+                         "direction": "supports" if values[i] > 0 else "opposes" if values[i] < 0 else "neutral",
+                         "shap_value": float(values[i]), "source": "xgb"}
+                        for i in order],
+        "explanation_scope": "local_regime_classifier_margin",
+        "explanation_is_local": True,
+        "explanation_horizon_trading_days": 5,
+        "explanation_status": "available",
+        "explained_regime": labels[idx],
+        "explanation_units": "raw_class_margin",
+        "base_value": float(contrib[0, idx, -1]),
+        "model_output": float(margins[0, idx]),
+        "all_contributions": {name: float(value) for name, value in zip(feature_cols, values)},
+    }
