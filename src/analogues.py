@@ -248,3 +248,42 @@ def search_analogues_for_dates(
             })
 
     return results
+
+
+VIX_MATCH_FEATURES = ["vix", "vix_lag1", "vix_lag5", "vix_lag21",
+                      "vix_roll_mean5", "vix_roll_std21"]
+
+def get_vix_analogues(historical_df, current_date, top_n=3,
+                      exclusion_window=90, separation=20):
+    """Past-only VIX matching; similarity 1/(1+distance) is not probability."""
+    df = historical_df.sort_index()
+    q = pd.Timestamp(current_date)
+    query = df.loc[q, VIX_MATCH_FEATURES].to_numpy(dtype=float)
+    past = df.loc[df.index < q]
+    eligible = past.iloc[:max(0, len(past) - exclusion_window + 1)]
+    if eligible.empty or not np.isfinite(query).all():
+        return []
+    matrix = eligible[VIX_MATCH_FEATURES].to_numpy(dtype=float)
+    valid = np.isfinite(matrix).all(axis=1)
+    if not valid.any():
+        return []
+    scale = matrix[valid].std(axis=0)
+    scale = np.where(scale > 1e-12, scale, 1.0)
+    distances = np.full(len(matrix), np.inf)
+    distances[valid] = np.sqrt(np.mean(((matrix[valid] - query) / scale)**2, axis=1))
+    chosen, results = [], []
+    for i in np.argsort(distances, kind="stable"):
+        if len(results) >= top_n or not np.isfinite(distances[i]):
+            break
+        if any(abs(int(i) - j) < separation for j in chosen):
+            continue
+        row = eligible.iloc[i]
+        distance = float(distances[i])
+        results.append({"date": eligible.index[i].date(),
+                        "similarity": round(1 / (1 + distance), 6),
+                        "distance": round(distance, 6),
+                        "vix": round(float(row["vix"]), 2),
+                        "regime": row["regime_label"],
+                        "vix_return": round(float(row.get("vix_return", np.nan)), 4)})
+        chosen.append(int(i))
+    return results

@@ -29,7 +29,7 @@ import sys
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from src.ridge_forecast import fit_forecasts
-from src.analogues import get_analogues, format_analogues_for_bulletin
+from src.analogues import get_vix_analogues, format_analogues_for_bulletin
 from src.explainability import load_explainability_cache, get_top_drivers
 from src.backtesting import run_full_backtest
 from api.ask_assistant import AssistantRequest, answer as answer_assistant, attachment_from_upload
@@ -327,7 +327,11 @@ def _regime_predict_latest() -> dict:
     classes  = list(state.regime_le.classes_)
     pred_cls = classes[int(np.argmax(proba))]
     prob_map = {cls: round(float(p), 4) for cls, p in zip(classes, proba)}
-    return {"regime": pred_cls, "regime_probabilities": prob_map}
+    return {"regime": pred_cls, "regime_probabilities": prob_map,
+            "regime_horizon_trading_days": 5,
+            "regime_probability_scope": "five_trading_day_target_regime",
+            "regime_probability_calibrated": False,
+            "observed_regime": _vix_to_regime(float(state.master_df["vix"].iloc[-1]))}
 
 
 
@@ -441,6 +445,10 @@ def predict_endpoint(req: PredictRequest):
             "hat_q_clamped"       : ridge_out["hat_q_clamped"],
             **regime_payload(regime_out["regime"]),
             "regime_probabilities": regime_out["regime_probabilities"],
+            "regime_horizon_trading_days": 5,
+            "regime_probability_scope": "five_trading_day_target_regime",
+            "regime_probability_calibrated": False,
+            "observed_regime": regime_out["observed_regime"],
         }))
     except Exception as exc:
         traceback.print_exc()
@@ -459,13 +467,7 @@ def bulletin(request: Request):
         feat_vec, latest_date = _get_latest_feature_vector()
         current_vix = float(state.master_df["vix"].iloc[-1])
 
-        analogues = get_analogues(
-            current_vector    = feat_vec,
-            historical_df     = state.master_df,
-            feature_cols      = FEATURE_COLS,
-            top_n             = 3,
-            current_date      = latest_date,
-        )
+        analogues = get_vix_analogues(state.master_df, latest_date, top_n=3)
         analogue_str = format_analogues_for_bulletin(analogues, top_n=2)
 
         drivers_out = get_top_drivers(
@@ -489,8 +491,14 @@ def bulletin(request: Request):
             "confidence_pct"      : ridge_out["confidence_pct"],
             "regime"              : reg_out["regime"],
             "regime_probabilities": reg_out["regime_probabilities"],
+            "regime_horizon_trading_days": 5,
+            "regime_probability_scope": "five_trading_day_target_regime",
+            "regime_probability_calibrated": False,
+            "observed_regime": reg_out["observed_regime"],
             "top_drivers"         : drivers_out["top_drivers"],
             "explanation_scope": "historical_regime_classifier_importance",
+            "explanation_horizon_trading_days": 5,
+            "explanation_is_local": False,
             "week_of": str(latest_date.date()),
             "horizon": horizon,
             "ci_lower": ridge_out["interval_lo"],
@@ -524,13 +532,7 @@ def analogues():
         raise HTTPException(503, "Data not loaded")
     try:
         feat_vec, latest_date = _get_latest_feature_vector()
-        results  = get_analogues(
-            current_vector    = feat_vec,
-            historical_df     = state.master_df,
-            feature_cols      = FEATURE_COLS,
-            top_n             = 3,
-            current_date      = latest_date,
-        )
+        results  = get_vix_analogues(state.master_df, latest_date, top_n=3)
         enriched = []
         for a in results:
             r = a.get("regime", "ELEVATED")
@@ -538,7 +540,8 @@ def analogues():
         return safe_json(_clean({
             "query_date": str(latest_date.date()),
             "analogues" : enriched,
-            "similarity_method": "unweighted_cosine",
+            "similarity_method": "standardized_vix_distance",
+            "similarity_definition": "1 / (1 + standardized RMS distance); not a probability",
         }))
     except Exception as exc:
         traceback.print_exc()
@@ -565,6 +568,8 @@ def shap():
             **regime_payload(reg_out["regime"]),
             "top_drivers"  : drivers["top_drivers"],
             "explanation_scope": "historical_regime_classifier_importance",
+            "explanation_horizon_trading_days": 5,
+            "explanation_is_local": False,
             "stability_rho": drivers.get("stability_rho"),
             "granger_sig"  : drivers.get("granger_sig", []),
         }))

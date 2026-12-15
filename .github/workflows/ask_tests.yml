@@ -1,7 +1,7 @@
 name: Ask Volarix regression tests
 on:
   push:
-    branches: [feature/volarix-agentic-phase3]
+    branches: [main]
   pull_request:
     branches: [main]
 permissions:

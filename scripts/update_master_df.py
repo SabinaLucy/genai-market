@@ -18,6 +18,7 @@ Secrets needed in GitHub repo (Settings → Secrets → Actions):
 from __future__ import annotations
 
 import os
+import json
 import sys
 from pathlib import Path
 from datetime import date, datetime, timedelta
@@ -29,6 +30,8 @@ import pandas as pd
 ROOT = Path(__file__).resolve().parent.parent
 CSV  = ROOT / 'data' / 'processed' / 'master_df.csv'
 
+RAW_LOG = ROOT / 'data' / 'raw' / 'market_observations.jsonl'
+
 FRED_SERIES = {
     'fedfunds': 'FEDFUNDS',
     'cpi':      'CPIAUCSL',
@@ -37,6 +40,44 @@ FRED_SERIES = {
     'indpro':   'INDPRO',
     'm2sl':     'M2SL',
 }
+
+# Original StandardScaler fitted through 2018-12-31 (4758 observations).
+SCALER_PARAMS = {
+    'fedfunds': (1.7473308112652373, 1.9485150197304044),
+    'cpi': (213.4592330811265, 24.14466162661179),
+    'unrate': (6.007545187053384, 1.7785383436179762),
+    'gs10': (3.4847562000840693, 1.2105223537352925),
+    'indpro': (96.24851345102985, 4.8412689208175195),
+    'm2sl': (8848.707145859606, 2874.5437846761693),
+    'sentiment': (0.04693853676520114, 0.06845296199451109),
+}
+
+def scale_feature(col, value):
+    mean, scale = SCALER_PARAMS[col]
+    if not np.isfinite(value):
+        raise ValueError(f'Nonfinite raw feature: {col}')
+    return (value - mean) / scale
+
+def repair_raw_macro_rows(df):
+    """Repair complete raw macro rows; reject ambiguous mixed-scale rows."""
+    cols = list(FRED_SERIES)
+    raw = df['m2sl'].between(1000, 100000)
+    suspect = df['m2sl'].abs() > 100
+    if (suspect & ~raw).any():
+        raise RuntimeError('Unrecognized M2 scale')
+    if raw.any():
+        bounds = {'fedfunds': (-1, 30), 'cpi': (50, 1000),
+                  'unrate': (0, 50), 'gs10': (-1, 30),
+                  'indpro': (30, 300), 'm2sl': (1000, 100000)}
+        for col, (lo, hi) in bounds.items():
+            if not df.loc[raw, col].between(lo, hi).all():
+                raise RuntimeError(f'Ambiguous raw macro row: {col}')
+        for col in cols:
+            mean, scale = SCALER_PARAMS[col]
+            df.loc[raw, col] = (df.loc[raw, col] - mean) / scale
+        print(f'Repaired {int(raw.sum())} raw macro rows')
+    return df
+
 
 NEWS_QUERY = (
     'stock market OR financial markets OR S&P 500 OR '
@@ -119,7 +160,7 @@ def compute_finbert_sentiment(headlines: list[str]) -> float | None:
     """
     Run ProsusAI/finbert over headlines.
     Returns compound score = mean(positive_score - negative_score),
-    matching the Phase 2 FinBERT pipeline exactly.
+    using both class probabilities as in the original cleaning pipeline.
     """
     if not headlines:
         return None
@@ -132,17 +173,16 @@ def compute_finbert_sentiment(headlines: list[str]) -> float | None:
             tokenizer  = 'ProsusAI/finbert',
             device     = -1,        # CPU only on GitHub Actions
             truncation = True,
-            max_length = 512,
+            max_length = 128,
+            top_k = None,
         )
         scores = []
         for i in range(0, len(headlines), 32):
             batch = [h[:512] for h in headlines[i:i+32]]
             try:
                 for pred in finbert(batch):
-                    lbl   = pred['label'].lower()
-                    score = float(pred['score'])
-                    scores.append(score if lbl == 'positive' else
-                                  -score if lbl == 'negative' else 0.0)
+                    probs = {p['label'].lower(): float(p['score']) for p in pred}
+                    scores.append(probs['positive'] - probs['negative'])
             except Exception as e:
                 print(f'    batch error: {e}')
         if not scores:
@@ -226,6 +266,14 @@ def update_derived_features(df: pd.DataFrame, from_date: pd.Timestamp) -> pd.Dat
     return df
 
 
+def append_raw_observation(observation, path=None):
+    path = RAW_LOG if path is None else path
+    payload = json.dumps(observation, allow_nan=False)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open('a', encoding='utf-8') as log:
+        log.write(payload + '\n')
+
+
 def main():
     print(f'=== Daily master_df reconciliation — {date.today()} ===')
     if not CSV.exists():
@@ -236,6 +284,7 @@ def main():
     if df.index.has_duplicates:
         raise RuntimeError('Duplicate dates in master_df; resolve before publishing')
     df = df.sort_index()
+    df = repair_raw_macro_rows(df)
     original_count = len(df)
     last_date = df.index.max().date()
     print(f'Existing: {original_count} rows; latest {last_date}')
@@ -274,19 +323,31 @@ def main():
 
     # Refresh the latest observation's non-VIX features only if a new
     # trading day was added; older backfilled rows keep labeled carried data.
+    raw_observation = None
     latest_market_day = closes.index.max()
     if latest_market_day in new_dates:
         print('Fetching current macro and sentiment for latest added day')
         fred_vals = fetch_fred_values()
         for col, value in fred_vals.items():
             if col in df.columns:
-                df.loc[latest_market_day, col] = value
+                df.loc[latest_market_day, col] = scale_feature(col, value)
         headlines = fetch_headlines(latest_market_day.date())
         sentiment = compute_finbert_sentiment(headlines)
+        raw_observation = {'market_date': str(latest_market_day.date()),
+                           'collected_at': datetime.now(ZoneInfo('America/New_York')).isoformat(),
+                           'vix': float(closes.loc[latest_market_day]),
+                           'macro_raw': fred_vals, 'headlines': headlines,
+                           'sentiment_raw': sentiment,
+                           'sentiment_status': 'finbert' if sentiment is not None else 'forward_fill'}
         if sentiment is not None and 'sentiment' in df.columns:
-            df.loc[latest_market_day, 'sentiment'] = sentiment
+            df.loc[latest_market_day, 'sentiment'] = scale_feature('sentiment', sentiment)
             if 'sentiment_source' in df.columns:
                 df.loc[latest_market_day, 'sentiment_source'] = 'finbert'
+
+    if not np.isfinite(df[list(SCALER_PARAMS)].to_numpy(dtype=float)).all():
+        raise RuntimeError('Nonfinite standardized features')
+    if (df['m2sl'].abs() > 100).any():
+        raise RuntimeError('Possible raw macro values in standardized dataset')
 
     # Recalculate from the earliest inserted date. Also repair the existing
     # last row, which previously copied stale log/return/regime values.
@@ -309,6 +370,8 @@ def main():
     # Make the run idempotent: unchanged files must not trigger HF deployments.
     tmp = CSV.with_suffix('.csv.tmp')
     df.to_csv(tmp)
+    if raw_observation is not None:
+        append_raw_observation(raw_observation)
     tmp.replace(CSV)
     print(f'Validated and saved: {len(df)} rows (+{len(new_dates)}), latest {df.index.max().date()}')
 
