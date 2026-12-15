@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "core_pages": [
     "overview",
     "bulletin",
@@ -32,7 +32,7 @@
     {
       "id": "workspace",
       "name": "My Workspace",
-      "description": "Personal research widgets, market snapshot, forecasts, regime, backtest, trend, market intelligence, historical comparison and threshold alerts. Preferences and saved snapshots are local to the browser; alerts are not background or email alerts. Assistant cannot read saved personal data."
+      "description": "Eight research widgets: market snapshot, forecasts, regime gauge, backtest summary, trend chart, market intelligence summary, historical comparison and threshold alerts. Widget preferences and saved market snapshots with notes are local to the browser. Alerts work only while the page is active, not in the background or by email. No individual bookmarking, clipping commentary or saving individual forecast or backtest results. Assistant cannot read saved personal data."
     },
     {
       "id": "ask",
@@ -50,5 +50,5 @@
       "description": "Project information and educational purpose."
     }
   ],
-  "notes": "Educational portfolio project, not a trading service. Use actual sidebar labels; mobile navigation may differ. Do not claim to navigate or change user settings. Yahoo Finance latest available observations may be delayed or fall back to daily data. Completed daily dataset update is scheduled weekdays at 5:30 PM Eastern; successful refresh is not guaranteed. Observed regimes: LOW below 20, ELEVATED 20 to below 30, CRISIS 30 or above. Forecast horizons are trading days. Use tools for current values. Interface availability may vary by deployed version."
+  "notes": "Educational portfolio project, not a trading service. Use actual sidebar labels; mobile navigation may differ. Do not claim to navigate or change user settings. Yahoo Finance latest available observations may be delayed or fall back to daily data. Completed daily dataset update is scheduled weekdays at 5:30 PM Eastern; successful refresh is not guaranteed. Observed regimes: LOW below 20, ELEVATED 20 to below 30, CRISIS 30 or above. Forecast horizons are trading days. Use tools for current values. Interface availability may vary by deployed version. Historical CSV availability does not imply a download control. Describe only verified controls and capabilities; do not infer features from widget names."
 }

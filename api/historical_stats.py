@@ -3,6 +3,9 @@ from datetime import date
 import numpy as np
 import pandas as pd
 
+def observed_regime(vix):
+    return 'LOW' if vix < 20 else 'ELEVATED' if vix < 30 else 'CRISIS'
+
 def historical_stats(frame, start_date, end_date):
     try:
         start, end = date.fromisoformat(start_date), date.fromisoformat(end_date)
@@ -33,6 +36,9 @@ def historical_stats(frame, start_date, end_date):
     return {**result, "status": "available",
         "first_date": str(selected.index[0].date()), "last_date": str(selected.index[-1].date()),
         "first_vix": first, "last_vix": last,
+        "first_regime": observed_regime(first), "last_regime": observed_regime(last),
+        "std_note": "Population standard deviation of VIX levels, not daily changes.",
+        "change_note": "First to last available observation in the requested period.",
         "mean_vix": float(selected.mean()), "median_vix": float(selected.median()),
         "min_vix": float(selected.min()), "min_date": str(selected.idxmin().date()),
         "max_vix": float(selected.max()), "max_date": str(selected.idxmax().date()),

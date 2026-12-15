@@ -100,7 +100,7 @@ jobs:
           import os
           from huggingface_hub import HfApi, CommitOperationAdd
           api=HfApi(token=os.environ['HF_TOKEN'])
-          paths=['api/main.py','api/ask_assistant.py','api/ask_tools.py','api/platform_knowledge.json','api/platform_knowledge.py','api/page_context.py','api/historical_stats.py','src/ai_budget.py','src/bulletin_generator.py','src/explainability.py','src/analogues.py','src/ridge_forecast.py','scripts/update_master_df.py','data/processed/master_df.csv','requirements.deploy.txt']
+          paths=['api/main.py','api/ask_assistant.py','api/ask_tools.py','api/platform_knowledge.json','api/platform_knowledge.py','api/page_context.py','api/historical_stats.py','api/news_relevance.py','src/ai_budget.py','src/bulletin_generator.py','src/explainability.py','src/analogues.py','src/ridge_forecast.py','scripts/update_master_df.py','data/processed/master_df.csv','requirements.deploy.txt']
           api.create_commit(repo_id='SabinaLucy/volarix',repo_type='space',operations=[CommitOperationAdd(path_in_repo=p,path_or_fileobj=p) for p in paths],commit_message='Deploy validated Volarix backend and dataset')
           PY
       - name: Verify live Ridge after Space rebuild
