@@ -465,6 +465,10 @@ def predict_endpoint(req: PredictRequest):
 @app.get("/bulletin", tags=["genai"])
 @limiter.limit("5/hour")
 def bulletin(request: Request):
+    return safe_json(_build_current_bulletin())
+
+
+def _build_current_bulletin():
     if state.ridge_forecasts is None:
         raise HTTPException(503, "Model not loaded")
     try:
@@ -507,20 +511,20 @@ def bulletin(request: Request):
             "sentiment"           : round(float(state.master_df["sentiment"].iloc[-1]), 4),
         }
 
-        bulletin_text = generate_bulletin(prediction_dict)
         global _latest_bulletin
-        _latest_bulletin = {"date": prediction_dict["date"], "bulletin": bulletin_text,
-                            "generated_at": datetime.now(timezone.utc).isoformat()}
-
-        return safe_json(_clean({
+        if _latest_bulletin and _latest_bulletin.get("date") == prediction_dict["date"]:
+            return _latest_bulletin
+        bulletin_text = generate_bulletin(prediction_dict)
+        _latest_bulletin = _clean({
             **prediction_dict,
             **regime_payload(reg_out["regime"]),
             "bulletin"    : bulletin_text,
             "generated_at": datetime.now(timezone.utc).isoformat(),
-        }))
-    except Exception as exc:
+        })
+        return _latest_bulletin
+    except Exception:
         traceback.print_exc()
-        raise HTTPException(500, f"Bulletin generation failed: {exc}")
+        raise HTTPException(500, "Bulletin generation failed")
 
 
 @app.get("/analogues", tags=["forecast"])
@@ -590,7 +594,7 @@ def _assistant_services():
         "market_snapshot": lambda: latest(Response()),
         "forecast": lambda horizon: predict_endpoint(PredictRequest(horizon=horizon)),
         "headlines": get_headlines,
-        "bulletin": lambda: _latest_bulletin or {"error": "No bulletin generated in this server session"},
+        "bulletin": _build_current_bulletin,
         "analogues": analogues,
         "drivers": shap,
         "history": lambda range: vix_history(range),
