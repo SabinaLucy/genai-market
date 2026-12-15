@@ -141,20 +141,25 @@ def hub_download(filename: str) -> str:
 
 def _fetch_live_vix() -> tuple[float | None, str | None]:
     """
-    Fetch today's VIX close from Yahoo Finance.
+    Fetch the latest available intraday VIX observation from Yahoo Finance.
 
-    Uses ticker.history(period='5d') which is lightweight — no full download.
+    Uses one-minute observations; provider delays may apply.
     Returns (vix_value, date_str) on success, (None, None) on any failure.
     The timeout is short so /latest stays fast even when Yahoo is slow.
     """
     try:
         ticker = yf.Ticker("^VIX")
-        hist   = ticker.history(period="5d", timeout=LIVE_VIX_TIMEOUT_SECS)
+        hist   = ticker.history(period="5d", interval="1m", timeout=LIVE_VIX_TIMEOUT_SECS)
         if hist.empty:
             print("  [live VIX] empty response from Yahoo Finance")
             return None, None
-        vix_value = round(float(hist["Close"].iloc[-1]), 2)
-        date_str  = str(hist.index[-1].date())
+        close = hist["Close"].dropna().sort_index()
+        if close.empty:
+            return None, None
+        vix_value = round(float(close.iloc[-1]), 2)
+        if not np.isfinite(vix_value) or vix_value <= 0:
+            return None, None
+        date_str = close.index[-1].isoformat()
         print(f"  [live VIX] {vix_value} on {date_str}")
         return vix_value, date_str
     except Exception as exc:
@@ -383,16 +388,17 @@ def latest(response: Response):
 
     live_vix, live_date = _fetch_live_vix()
 
-    if live_vix is not None:
+    csv_date = str(state.master_df.index[-1].date())
+    if live_vix is not None and live_date and live_date[:10] >= csv_date:
         current_vix = live_vix
-        date_str    = live_date
+        date_str    = live_date[:10]
         regime_str  = _vix_to_regime(live_vix)
         data_source = "live"
     else:
         row         = state.master_df.iloc[-1]
         date_str    = str(state.master_df.index[-1].date())
         current_vix = round(float(row["vix"]), 2)
-        regime_str  = str(row.get("regime_label", "ELEVATED"))
+        regime_str  = _vix_to_regime(current_vix)
         data_source = "csv_fallback"
 
     response.headers["Cache-Control"] = "public, max-age=60"
@@ -407,6 +413,9 @@ def latest(response: Response):
         **regime_payload(regime_str),
         "sentiment"  : round(float(state.master_df["sentiment"].iloc[-1]), 4),
         "data_source": data_source,
+        "vix_observation_timestamp": live_date if data_source == "live" else None,
+        "vix_data_frequency": "intraday" if data_source == "live" else "daily_close",
+        "vix_realtime_guaranteed": False,
         "csv_date"   : state.latest_vix_date,
         "forecast_origin_vix": round(float(state.master_df["vix"].iloc[-1]),2),
     })
