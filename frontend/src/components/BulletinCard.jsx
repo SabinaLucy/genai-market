@@ -136,7 +136,7 @@ export default function BulletinCard({ data, loading, error, onRetry, rateLimite
             {label:'Current VIX',val:fmt(data.current_vix),note:'Latest volatility reading',icon:'◈',kind:'vix'},
             {label:'5-Day Forecast',val:fmt(data.predicted_vix),note:'Expected volatility',icon:'↘',kind:'forecast'},
             {label:'Market Regime',val:stripRegimeBrackets(data.regime_label || data.regime || '—'),note:'Current stress classification',icon:'◇',kind:'regime'},
-            {label:'Confidence',val:`${data.confidence_pct ?? 90}%`,note:'Forecast interval level',icon:'◎',kind:'confidence'},
+            {label:'Confidence',val:data.confidence_pct!=null?`${data.confidence_pct}%`:'—',note:'Forecast interval level',icon:'◎',kind:'confidence'},
           ].map(m=><div key={m.kind} className={`vi-report-metric vi-metric-${m.kind}`}><div className="vi-metric-label"><span>{m.label}</span><span aria-hidden="true">{m.icon}</span></div><strong>{m.val}</strong><span className="vi-metric-note">{m.note}</span></div>)}
         </div>
         <p className="vi-report-footnote">Forecasts reflect model estimates and may change as new market data becomes available.</p>
@@ -178,9 +178,9 @@ export default function BulletinCard({ data, loading, error, onRetry, rateLimite
 
       {(headlinesLoading || headlines.length > 0) && <section className="vi-news-section">
         <div className="vi-section-heading"><span className="vi-section-icon">▤</span><div><h2>Market News &amp; Headlines</h2><p>Financial news and market developments</p></div>{!headlinesLoading&&<span className="vi-news-count">{headlines.length} stories</span>}</div>
-        {headlinesLoading ? <div className="vi-news-grid">{[1,2,3].map(i=><div className="vi-news-card" key={i}><div className="skeleton" style={{height:130}}/><div className="skeleton" style={{height:16,margin:16}}/></div>)}</div> : <div className="vi-news-grid">{headlines.map((h,i)=><a className="vi-news-card" key={h.url||i} href={h.url} target="_blank" rel="noopener noreferrer">
-          {h.urlToImage||h.image_url||h.image ? <img className="vi-news-image" src={h.urlToImage||h.image_url||h.image} alt="" loading="lazy" onError={e=>{e.currentTarget.style.display='none'}}/> : <div className="vi-news-placeholder" aria-hidden="true">✧</div>}
-          <div className="vi-news-content"><span className="vi-news-source">{h.source||'Financial news'}</span><h3>{h.title}</h3><div className="vi-news-meta"><span>{h.publishedAt&&!Number.isNaN(new Date(h.publishedAt).getTime())?new Date(h.publishedAt).toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}):'Latest report'}</span><span aria-hidden="true">↗</span></div></div>
+        {headlinesLoading ? <div className="vi-news-grid">{[1,2,3].map(i=><div className="vi-news-card" key={i}><div className="skeleton" style={{height:130}}/><div className="skeleton" style={{height:16,margin:16}}/></div>)}</div> : <div className="vi-news-grid">{headlines.map((h,i)=><a className="vi-news-card" key={h.url||i} href={typeof h.url==='string'&&/^https?:\/\//i.test(h.url)?h.url:undefined} target="_blank" rel="noopener noreferrer">
+          {h.urlToImage||h.image_url||h.image ? <><img className="vi-news-image" src={h.urlToImage||h.image_url||h.image} alt="" loading="lazy" onError={e=>{e.currentTarget.style.display='none';e.currentTarget.nextElementSibling.hidden=false}}/><div hidden className="vi-news-placeholder" aria-hidden="true">✧</div></> : <div className="vi-news-placeholder" aria-hidden="true">✧</div>}
+          <div className="vi-news-content"><span className="vi-news-source">{h.source||'Financial news'}</span><h3>{h.title}</h3><div className="vi-news-meta"><span>{h.publishedAt&&!Number.isNaN(new Date(h.publishedAt).getTime())?new Date(h.publishedAt).toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}):'Publication date unavailable'}</span><span aria-hidden="true">↗</span></div></div>
         </a>)}</div>}
       </section>}
 
