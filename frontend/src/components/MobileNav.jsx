@@ -12,7 +12,6 @@ const EXTRA = [
   ['backtest','Backtesting','Strategy performance','◎'],
   ['workspace','My Workspace','Personal market dashboard','▦'],
   ['about','About Volarix','How the platform works','ⓘ'],
-  ['settings','Settings','Preferences and appearance','⚙'],
 ]
 export default function MobileNav({active,onNav,isDark,onThemeToggle}) {
   const [more,setMore]=useState(false)
