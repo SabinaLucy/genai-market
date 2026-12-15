@@ -1,6 +1,6 @@
 import useIsMobile from '../useIsMobile'
 import { useTheme } from '../ThemeContext'
-import { timeAgo } from '../utils'
+import { timeAgo, stripRegimeBrackets } from '../utils'
 
 /**
  * Shared visual language of the Regime Analysis heading.
@@ -28,7 +28,7 @@ export default function PageHeader({title,subtitle,page,lastUpdated,regime,regim
     </div>
     <div style={{display:'flex',alignItems:'center',gap:10,flexWrap:'wrap',position:'relative'}}>
       {lastUpdated&&<span style={{fontSize:11,color:dark?'#c9c0dd':'#655e7a'}}>Updated {timeAgo(lastUpdated)}</span>}
-      {regime&&page!=='ask'&&<span style={{display:'inline-flex',alignItems:'center',gap:7,padding:'9px 12px',borderRadius:12,background:'rgba(115,104,160,.17)',border:'1px solid rgba(185,161,255,.3)',fontSize:12,color:'inherit'}}><span style={{height:8,width:8,borderRadius:99,background:regime==='LOW'?'#49e2a4':regime==='ELEVATED'?'#fbbf24':regime==='CRISIS'?'#fb7185':'#a78bfa'}}/>{regimeLabel||regime}</span>}
+      {regime&&page!=='ask'&&<span style={{display:'inline-flex',alignItems:'center',gap:7,padding:'9px 12px',borderRadius:12,background:'rgba(115,104,160,.17)',border:'1px solid rgba(185,161,255,.3)',fontSize:12,color:'inherit'}}><span style={{height:8,width:8,borderRadius:99,background:regime==='LOW'?'#49e2a4':regime==='ELEVATED'?'#fbbf24':regime==='CRISIS'?'#fb7185':'#a78bfa'}}/>{stripRegimeBrackets(regimeLabel||regime)}</span>}
       {children||(!regime&&<span style={{display:'inline-flex',alignItems:'center',gap:8,padding:'10px 14px',borderRadius:13,background:'rgba(115,104,160,.17)',border:'1px solid rgba(185,161,255,.3)',fontSize:12,whiteSpace:'nowrap',color:'inherit'}}><span style={{width:8,height:8,borderRadius:99,background:'#bca0f8'}}/>{label}</span>)}
     </div>
   </header>
