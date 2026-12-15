@@ -1,3 +1,4 @@
+import { stripRegimeBrackets } from '../utils'
 import { useEffect, useMemo, useState } from 'react'
 import { fetchVixHistory } from '../api'
 import PageHeader from '../components/PageHeader'
@@ -80,7 +81,7 @@ export function WorkspacePage({latest,predict,backtest,bulletin,onNav}){
  const saveSnapshot=()=>{if(!hasVix)return;const n=[{time:new Date().toISOString(),vix,regime:regime||null,notes:notes.trim().slice(0,120)},...snapshots].slice(0,20);setSnapshots(n);save('volarix-snapshots',n);setNotes('')};
  const removeSnapshot=i=>{const n=snapshots.filter((_,j)=>i!==j);setSnapshots(n);save('volarix-snapshots',n)};
  const bd=bulletin?.data,rawBulletin=typeof bd==='string'?bd:(bd?.summary||bd?.text||bd?.content||bd?.bulletin);
- const cleaned=typeof rawBulletin==='string'?rawBulletin.replace(/[-─━═]{4,}/g,' ').replace(/\[CACHED\]/g,'').trim():'';
+ const cleaned=typeof rawBulletin==='string'?stripRegimeBrackets(rawBulletin).replace(/[-─━═]{4,}/g,' ').replace(/\[CACHED\]/g,'').trim():'';
  const summaryMatch=cleaned.match(/\bSUMMARY\b\s*[:*#]*\s*([\s\S]*?)(?=\b(?:KEY DRIVERS|HISTORICAL CONTEXT|SIGNAL|UNCERTAINTY|DISCLAIMER)\b|$)/i);
  const summary=(summaryMatch?.[1]??(bd?.summary===rawBulletin?cleaned:'')).replace(/\s+/g,' ').trim();
  const preview=summary.length>300?summary.slice(0,300).replace(/\s+\S*$/,'')+'…':summary;
@@ -89,12 +90,12 @@ export function WorkspacePage({latest,predict,backtest,bulletin,onNav}){
  const routes={'Market Snapshot':'overview','AI Forecast':'overview','Market Regime':'regime','Backtesting':'backtest','VIX Trend':'market','Market Intelligence':'bulletin','Historical Comparison':'market'};
  const recent=history.slice(-30),prev=history.length>1?history[history.length-2]?.value:null,change=hasVix&&Number.isFinite(prev)&&prev>0?(vix-prev)/prev*100:null;
  const prediction=predict?.data;
- const horizons=[1,5,10].map(h=>{const v=prediction?.forecasts?.[h]??prediction?.forecasts?.[String(h)]??prediction?.['forecast_'+h+'d']??prediction?.['vix_'+h+'d'];return {h,value:typeof v==='number'&&Number.isFinite(v)?v:null}});
+ const horizons=[1,5,10].map(h=>{const v=predict?.forecasts?.[h]?.predicted_vix;return {h,value:typeof v==='number'&&Number.isFinite(v)?v:null}});
  const historicalMax=history.length?Math.max(...history.map(x=>x.value)):null;
  const comparisons=[{label:'Current',value:hasVix?vix:null},{label:'Recent peak',value:historicalMax}].filter(x=>x.value!=null);
  const contents={
   'Market Snapshot':<><div className="ws-number-row"><strong className="ws-big">{hasVix?wsNum(vix):'—'}</strong>{change!=null&&<span className={'ws-change '+(change>=0?'up':'down')}>{change>=0?'↑':'↓'} {Math.abs(change).toFixed(2)}%</span>}</div><p>VIX · CBOE Volatility Index</p><WsSpark rows={recent} height={105}/><small>Recent historical observations</small></>,
-  'AI Forecast':<><div className="ws-horizon">{horizons.map(x=><div key={x.h}><small>{x.h}D</small><strong>{x.value==null?'—':wsNum(x.value)}</strong></div>)}</div><WsSpark rows={recent} color="#9983ff" height={90}/><small>{horizons.some(x=>x.value!=null)?'Forecast values from current API response':'Validated horizon forecasts unavailable · under review'}</small></>,
+  'AI Forecast':<><div className="ws-horizon">{horizons.map(x=><div key={x.h}><small>{x.h}D</small><strong>{x.value==null?'—':wsNum(x.value)}</strong></div>)}</div><WsSpark rows={recent} color="#9983ff" height={90}/><small>{horizons.some(x=>x.value!=null)?'Model forecasts · chart shows recent historical observations':'Forecasts temporarily unavailable'}</small></>,
   'Market Regime':<><WsGauge value={vix} regime={regime}/><p className="ws-status">● {regime?regime+' market stress classification':'Market regime unavailable'}</p></>,
   'Backtesting':<><WsStrategy backtest={backtest}/><small>Historical Sharpe ratios · not a guarantee of future performance</small></>,
   'VIX Trend':<><div className="ws-range">{['1M','3M','6M','1Y'].map(r=><button key={r} className={range===r?'selected':''} onClick={()=>setRange(r)}>{r}</button>)}</div><WsSpark rows={history} height={120}/><small>{history.length?history.length+' available observations':historyError?'Historical API unavailable':'Loading historical data…'}</small></>,
