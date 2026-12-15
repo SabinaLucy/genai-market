@@ -57,13 +57,6 @@ const FEATURE_INFO = {
   sentiment: { label: "Market News Sentiment", description: "The model's measure of positive or negative financial news." },
 }
 
-const RC = [
-  { cls:'rc-low',    ico:'◈', name:'Stable Market',   big:'LOW',      bColor:'#22c55e', tColor:'#4ade80', lbl:'STABLE', regime:'LOW',      probs:[77,18,5]  },
-  { cls:'rc-elev',   ico:'◉', name:'Elevated Stress', big:'ELEVATED', bColor:'#f59e0b', tColor:'#fbbf24', lbl:'WATCH',  regime:'ELEVATED', probs:[8,88,4]   },
-  { cls:'rc-crisis', ico:'⚡', name:'Crisis Alert',    big:'CRISIS',   bColor:'#ef4444', tColor:'#f87171', lbl:'ALERT',  regime:'CRISIS',   probs:[2,15,83]  },
-]
-const PROB_LABELS = ['Stable','Elevated','Crisis']
-const PROB_COLORS = ['#22c55e','#f59e0b','#ef4444']
 
 
 export default function RegimePage({latest,analogues,shap}) {
@@ -77,7 +70,7 @@ export default function RegimePage({latest,analogues,shap}) {
  const probability=probabilities&&typeof probabilities==='object'?Number(probabilities[regime]??probabilities[regime.toLowerCase()]??probabilities[current.toLowerCase()]):null
  const percent=Number.isFinite(probability)?Math.round(probability<=1?probability*100:probability):null
  return <div className="vol-regime-page fade-up">
-   <header className="vr-heading"><div><div className="vr-eyebrow">✧ Market Intelligence by Volarix</div><h1>Regime Analysis</h1><p>Decode market stress. Understand what moves volatility.</p></div><div className="vr-live"><span/> {latest.loading?'Updating':'Live market data'}</div></header>
+   <header className="vr-heading"><div><div className="vr-eyebrow">✧ Market Intelligence by Volarix</div><h1>Regime Analysis</h1><p>Decode market stress. Understand what moves volatility.</p></div><div className="vr-live"><span/> {latest.loading?'Updating':latest.error?'Latest saved data':ld?.data_source==='live'?'Live market data':'Latest available data'}</div></header>
    <section className="vr-hero vr-glass">
     <div className="vr-hero-top"><span>CURRENT MARKET REGIME <InfoTip title="What is Regime?" text="Volarix classifies markets as Stable (VIX below 20), Elevated (VIX 20 to 30), or Crisis (VIX above 30). This is a market-stress classification, not an investment recommendation."/></span><span>MODEL CLASSIFICATION</span></div>
     <div className="vr-hero-content"><div className="vr-hero-main"><div className={'vr-regime-name '+tone}>{latest.loading&&!ld?'LOADING':current.toUpperCase()}</div><p>{regime==='LOW'?'Markets are relatively calm':regime==='CRISIS'?'Market stress is unusually high':regime==='ELEVATED'?'Market stress is above normal':'Waiting for market classification'}</p><div className="vr-vix-chip">VIX <strong>{vix==null?'—':fmt(vix)}</strong>{ld?.date&&<span> · {ld.date}</span>}</div></div><div className="vr-orb-area"><div className={'vr-orb '+tone}><div className="vr-orb-inner"><span>{percent!=null?percent+'%':current}</span><small>{percent!=null?'Model probability':'Current regime'}</small></div></div>{percent==null&&<small className="vr-data-note">Probability not supplied by API</small>}</div></div>
