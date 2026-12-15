@@ -6,6 +6,7 @@ TOOLS = [
     {"name": name, "description": description, "input_schema": schema}
     for name, description, schema in [
         ("platform_knowledge", "Verified platform features, limitations and navigation identifiers.", {"type":"object","properties":{"page":{"type":"string","enum":list(_PAGES)}},"additionalProperties":False}),
+        ("historical_stats", "Calculate exact daily VIX statistics for an inclusive date range. Use separate calls for comparisons; never infer missing observations.", {"type":"object","properties":{"start_date":{"type":"string","format":"date"},"end_date":{"type":"string","format":"date"}},"required":["start_date","end_date"],"additionalProperties":False}),
         ("market_snapshot", "Latest available VIX observation, date, source and observed regime.", {"type":"object","properties":{},"additionalProperties":False}),
         ("forecast", "Actual Volarix forecast and calibrated interval for one supported horizon. Call for each requested horizon.", {"type":"object","properties":{"horizon":{"type":"integer","enum":[1,5,10]}},"required":["horizon"],"additionalProperties":False}),
         ("headlines", "Latest available financial headlines, dates and source URLs; not full articles.", {"type":"object","properties":{},"additionalProperties":False}),
@@ -28,6 +29,9 @@ def execute(name, arguments, services):
     if name == "forecast":
         if set(arguments) != {"horizon"} or type(arguments["horizon"]) is not int or arguments["horizon"] not in (1,5,10):
             return {"error": "Unsupported horizon"}
+    elif name == "historical_stats":
+        if set(arguments) != {"start_date", "end_date"} or any(not isinstance(v, str) or len(v) != 10 for v in arguments.values()):
+            return {"error": "Invalid date range"}
     elif name == "history":
         if set(arguments) != {"range"} or arguments["range"] not in ("7D","30D","90D","1Y"):
             return {"error": "Unsupported range"}
@@ -44,10 +48,10 @@ def execute(name, arguments, services):
         return {"error": "Requested data is temporarily unavailable"}
 
 def generate(client, model, system, messages, max_tokens, services):
-    # At most three tool rounds and eight executions per user request.
-    remaining = 8
+    # At most four tool rounds and twelve executions per user request.
+    remaining = 12
     cache = {}
-    for _ in range(3):
+    for _ in range(4):
         result = client.messages.create(model=model, system=system, messages=messages,
                                         max_tokens=max_tokens, tools=TOOLS)
         calls = [b for b in result.content if b.type == "tool_use"]
