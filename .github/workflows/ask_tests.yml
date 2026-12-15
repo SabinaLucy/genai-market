@@ -71,3 +71,5 @@ jobs:
           assert payload["vix_observation_timestamp"]
           assert payload["regime"] == main._vix_to_regime(payload["vix"])
           PY
+      - name: Historical analogue quality benchmark
+        run: PYTHONPATH=. python tests/evaluate_analogue_quality.py
