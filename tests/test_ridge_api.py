@@ -8,6 +8,23 @@ from api import main
 from src.ridge_forecast import fit_forecasts
 
 class APIAlignment(unittest.TestCase):
+    def test_latest_regime_refresh(self):
+        state = main.AppState()
+        state.master_df = pd.DataFrame({"vix": [24.0], "regime_label": ["LOW"], "sentiment": [0.0]}, index=pd.to_datetime(["2026-12-14"]))
+        state.latest_vix_date = "2026-12-14"
+        with patch.object(main, "state", state):
+            client = TestClient(main.app)
+            for value, expected in [(19.99, "LOW"), (20, "ELEVATED"), (30, "CRISIS"), (29.99, "ELEVATED")]:
+                with patch.object(main, "_fetch_live_vix", return_value=(value, "2026-12-15T10:00:00-05:00")):
+                    payload = client.get("/latest").json()
+                    self.assertEqual(payload["regime"], expected)
+                    self.assertEqual(payload["vix"], value)
+            for stale in [(None, None), (35, "2026-12-13T10:00:00-05:00")]:
+                with patch.object(main, "_fetch_live_vix", return_value=stale):
+                    payload = client.get("/latest").json()
+                    self.assertEqual(payload["regime"], "ELEVATED")
+                    self.assertEqual(payload["data_source"], "csv_fallback")
+
     def test_api_responses(self):
         frame = pd.read_csv("data/processed/master_df.csv", index_col="date", parse_dates=True)
         forecasts = fit_forecasts(frame)
@@ -17,7 +34,7 @@ class APIAlignment(unittest.TestCase):
         state.master_df = frame
         state.ridge_forecasts = forecasts
         state.latest_vix_date = str(frame.index[-1].date())
-        state.expl_cache = {}
+        state.expl_cache = None
         with patch.object(main, "state", state), patch.object(main, "_regime_predict_latest", return_value=regime), patch.object(main, "_local_explanation", return_value={**drivers, "explanation_is_local": True, "explanation_status": "available", "explanation_scope": "local_regime_classifier_margin"}), patch.object(main, "generate_bulletin", return_value="Test bulletin") as writer:
             client = TestClient(main.app)
             for h in (1, 5, 10):
