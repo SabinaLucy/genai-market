@@ -145,6 +145,11 @@ def format_analogues_for_bulletin(analogues: list[dict], top_n: int = 2) -> str:
         lines.append(
             f"{date_str} (VIX {a['vix']:.1f}, {a['regime']}, similarity {a['similarity']:.3f})"
         )
+        outcomes = a.get('forward_outcomes', {})
+        if outcomes:
+            lines[-1] += '; observed subsequent VIX: ' + ', '.join(
+                f"{h} trading days: {out['vix']:.2f} ({out['change_points']:+.2f} points)"
+                for h, out in outcomes.items())
     return " and ".join(lines)
 
 
