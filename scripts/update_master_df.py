@@ -55,6 +55,27 @@ def scale_feature(col, value):
         raise ValueError(f'Nonfinite raw feature: {col}')
     return (value - mean) / scale
 
+def repair_raw_macro_rows(df):
+    """Repair complete raw macro rows; reject ambiguous mixed-scale rows."""
+    cols = list(FRED_SERIES)
+    raw = df['m2sl'].between(1000, 100000)
+    suspect = df['m2sl'].abs() > 100
+    if (suspect & ~raw).any():
+        raise RuntimeError('Unrecognized M2 scale')
+    if raw.any():
+        bounds = {'fedfunds': (-1, 30), 'cpi': (50, 1000),
+                  'unrate': (0, 50), 'gs10': (-1, 30),
+                  'indpro': (30, 300), 'm2sl': (1000, 100000)}
+        for col, (lo, hi) in bounds.items():
+            if not df.loc[raw, col].between(lo, hi).all():
+                raise RuntimeError(f'Ambiguous raw macro row: {col}')
+        for col in cols:
+            mean, scale = SCALER_PARAMS[col]
+            df.loc[raw, col] = (df.loc[raw, col] - mean) / scale
+        print(f'Repaired {int(raw.sum())} raw macro rows')
+    return df
+
+
 NEWS_QUERY = (
     'stock market OR financial markets OR S&P 500 OR '
     'Federal Reserve OR inflation OR VIX OR recession OR '
@@ -252,6 +273,7 @@ def main():
     if df.index.has_duplicates:
         raise RuntimeError('Duplicate dates in master_df; resolve before publishing')
     df = df.sort_index()
+    df = repair_raw_macro_rows(df)
     original_count = len(df)
     last_date = df.index.max().date()
     print(f'Existing: {original_count} rows; latest {last_date}')
