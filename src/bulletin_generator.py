@@ -193,9 +193,10 @@ def generate_bulletin(prediction_dict: dict, use_cache: bool = True) -> str:
     regime_lbl  = REGIME_LABELS.get(regime, '[UNKNOWN]')
 
     drivers      = prediction_dict.get('top_drivers', [])
+    driver_scope = ('Local regime classifier raw margin contributions' if prediction_dict.get('explanation_is_local') else 'Historical importance or unavailable; see supplied drivers')
     driver_lines = '\n'.join(
         f"  {i+1}. {d['feature']} — {d['direction']} "
-        f"(importance: {d['shap_value']:.4f})"
+        f"(SHAP: {d['shap_value']:.4f})"
         for i, d in enumerate(drivers)
     )
 
@@ -224,7 +225,7 @@ INPUT DATA (use these numbers exactly — do not invent or modify any values):
   {ci_cov}% confidence interval: [{ci_lower:.1f}, {ci_upper:.1f}]
   Regime               : {regime} {regime_lbl}
   Regime probabilities : {proba_str}
-  Historical regime classifier importance (not forecast attribution):
+  {driver_scope} (not Ridge forecast attribution):
 {driver_lines}
   Historical analogues : {analogues_str}
 
@@ -238,7 +239,7 @@ SUMMARY
 [2-3 sentences. State predicted VIX, direction, confidence interval, and regime. Be specific.]
 
 KEY DRIVERS
-[3 numbered items. One sentence each. Describe supplied historical regime-classifier importance, not causal effects or Ridge forecast drivers. If unavailable, say so.]
+[3 numbered items. One sentence each. Describe supplied regime-classifier explanation according to its scope. Local signed values support or oppose the raw class margin, not probability changes, causal effects or Ridge forecast drivers. If unavailable, say so.]
 
 HISTORICAL CONTEXT
 [2-3 sentences. Reference the analogue periods provided. Connect to current conditions.]
