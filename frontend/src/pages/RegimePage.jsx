@@ -58,9 +58,9 @@ const FEATURE_INFO = {
 }
 
 const RC = [
-  { cls:'rc-low',    ico:'◈', name:'Stable Market',   big:'LOW',      bColor:'#22c55e', tColor:'#4ade80', lbl:'[STABLE]', regime:'LOW',      probs:[77,18,5]  },
-  { cls:'rc-elev',   ico:'◉', name:'Elevated Stress', big:'ELEVATED', bColor:'#f59e0b', tColor:'#fbbf24', lbl:'[WATCH]',  regime:'ELEVATED', probs:[8,88,4]   },
-  { cls:'rc-crisis', ico:'⚡', name:'Crisis Alert',    big:'CRISIS',   bColor:'#ef4444', tColor:'#f87171', lbl:'[ALERT]',  regime:'CRISIS',   probs:[2,15,83]  },
+  { cls:'rc-low',    ico:'◈', name:'Stable Market',   big:'LOW',      bColor:'#22c55e', tColor:'#4ade80', lbl:'STABLE', regime:'LOW',      probs:[77,18,5]  },
+  { cls:'rc-elev',   ico:'◉', name:'Elevated Stress', big:'ELEVATED', bColor:'#f59e0b', tColor:'#fbbf24', lbl:'WATCH',  regime:'ELEVATED', probs:[8,88,4]   },
+  { cls:'rc-crisis', ico:'⚡', name:'Crisis Alert',    big:'CRISIS',   bColor:'#ef4444', tColor:'#f87171', lbl:'ALERT',  regime:'CRISIS',   probs:[2,15,83]  },
 ]
 const PROB_LABELS = ['Stable','Elevated','Crisis']
 const PROB_COLORS = ['#22c55e','#f59e0b','#ef4444']
