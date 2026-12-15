@@ -1,32 +1,13 @@
-import {useEffect,useState} from 'react'
-import {fetchPredict} from '../../api'
 import InfoTooltip from '../InfoTooltip'
 
 const HORIZONS=[1,5,10]
 const fmt=value=>value==null||!Number.isFinite(Number(value))?'—':Number(value).toFixed(2)
 const arrow=(data,current)=>data?.direction==='up'?'↑':data?.direction==='down'?'↓':data?.predicted_vix!=null&&current!=null?(data.predicted_vix>current?'↑':data.predicted_vix<current?'↓':'→'):''
 export default function ForecastExplorer({latest,predict,horizon,setHorizon}){
- const [forecasts,setForecasts]=useState({})
- const [fetching,setFetching]=useState(false)
+ const forecasts=predict?.forecasts||{}
+ const fetching=predict?.fetching
  const live=latest?.data?.vix
- // Keep the original dashboard's selected horizon and live prediction as the source of truth.
- useEffect(()=>{if(predict?.data)setForecasts(previous=>({...previous,[horizon]:predict.data}))},[predict?.data,horizon])
- // Fetch the other two actual model horizons instead of manufacturing values by scaling a single forecast.
- useEffect(()=>{
-  let active=true
-  const other=HORIZONS.filter(h=>h!==horizon)
-  setFetching(true)
-  Promise.allSettled(other.map(h=>fetchPredict(h))).then(results=>{
-   if(!active)return
-   setForecasts(previous=>{
-    const next={...previous}
-    results.forEach((result,index)=>{if(result.status==='fulfilled')next[other[index]]=result.value.data})
-    return next
-   })
-  }).finally(()=>{if(active)setFetching(false)})
-  return()=>{active=false}
- },[horizon,predict?.data?.date])
- const selected=predict?.data||forecasts[horizon]
+ const selected=forecasts[horizon]
  const current=selected?.current_vix??latest?.data?.forecast_origin_vix
  const baselineDate=selected?.date??latest?.data?.csv_date
  const low=Number(selected?.interval_lo),high=Number(selected?.interval_hi),mid=Number(selected?.predicted_vix)
