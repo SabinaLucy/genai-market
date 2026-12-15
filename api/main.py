@@ -298,7 +298,7 @@ app.add_exception_handler(RateLimitExceeded, friendly_rate_limit)
 app.add_middleware(
     CORSMiddleware,
     allow_origins     = ["*"],
-    allow_credentials = True,
+    allow_credentials = False,
     allow_methods     = ["*"],
     allow_headers     = ["*"],
 )
