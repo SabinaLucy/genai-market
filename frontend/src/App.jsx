@@ -23,7 +23,7 @@ export default function App() {
   const [showSplash, setShowSplash] = useState(() => window.matchMedia('(max-width: 768px)').matches && !sessionStorage.getItem('volarix-splash-seen'))
 
   const {
-  latest, predict, analogues, shap, backtest, bulletin,
+  latest, predict, analogues, shap, backtest, bulletin, history,
   horizon, setHorizon, refresh,
   lastUpdated, regimeAlert, setRegimeAlert,
  } = useVolarix(page)
@@ -70,8 +70,8 @@ export default function App() {
   }, [latest.data?.vix, regime])
 
   const pages = {
-    overview: <OverviewPage latest={latest} predict={predict} horizon={horizon} setHorizon={setHorizon} lastUpdated={lastUpdated} onRefresh={refresh} />,
-    regime:   <RegimePage   latest={latest} analogues={analogues} shap={shap} />,
+    overview: <OverviewPage history={history} latest={latest} predict={predict} horizon={horizon} setHorizon={setHorizon} lastUpdated={lastUpdated} onRefresh={refresh} />,
+    regime:   <RegimePage predict={predict} latest={latest} analogues={analogues} shap={shap} />,
     bulletin: <BulletinPage bulletin={bulletin} latest={latest} />,
     ask:      <AskPage      bulletinData={bulletin.data} latest={latest} />,
     backtest: <BacktestPage backtest={backtest} />,
