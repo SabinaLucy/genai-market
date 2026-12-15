@@ -2,7 +2,8 @@ name: Deploy Volarix Backend
 on:
   workflow_dispatch:
   schedule:
-    - cron: '30 22 * * 1-5'
+    - cron: '0 12,13 * * 1-5'
+    - cron: '30 21,22 * * 1-5'
   push:
     branches: [main]
     paths:
@@ -13,7 +14,34 @@ concurrency:
   group: volarix-production
   cancel-in-progress: false
 jobs:
+  eastern_schedule:
+    runs-on: ubuntu-22.04
+    outputs:
+      run: ${{ steps.check.outputs.run }}
+    steps:
+      - id: check
+        env:
+          EVENT: ${{ github.event_name }}
+          SCHEDULE: ${{ github.event.schedule }}
+        run: |
+          python - <<'PY'
+          import os
+          from datetime import datetime, timezone
+          from zoneinfo import ZoneInfo
+          run = True
+          if os.environ['EVENT'] == 'schedule':
+              minute, hours, *_ = os.environ['SCHEDULE'].split()
+              now = datetime.now(timezone.utc)
+              candidates = [now.replace(hour=int(h), minute=int(minute), second=0, microsecond=0) for h in hours.split(',')]
+              scheduled = min(candidates, key=lambda t: abs((now-t).total_seconds()))
+              local = scheduled.astimezone(ZoneInfo('America/New_York'))
+              run = local.weekday() < 5 and (local.hour, local.minute) in ((8, 0), (17, 30))
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as f:
+              f.write(f'run={str(run).lower()}\n')
+          PY
   deploy:
+    needs: eastern_schedule
+    if: needs.eastern_schedule.outputs.run == 'true'
     runs-on: ubuntu-22.04
     timeout-minutes: 45
     steps:
