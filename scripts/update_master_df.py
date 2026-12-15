@@ -274,20 +274,6 @@ def append_raw_observation(observation, path=None):
         log.write(payload + '\n')
 
 
-def collect_morning_snapshot(now):
-    headlines = fetch_headlines(now.date())
-    sentiment = compute_finbert_sentiment(headlines)
-    append_raw_observation({
-        'kind': 'morning_snapshot',
-        'collected_at': now.isoformat(),
-        'market_date': None,
-        'macro_raw': fetch_fred_values(),
-        'headlines': headlines,
-        'sentiment_raw': sentiment,
-        'sentiment_status': 'finbert' if sentiment is not None else 'unavailable',
-    })
-
-
 def main():
     print(f'=== Daily master_df reconciliation — {date.today()} ===')
     if not CSV.exists():
@@ -387,8 +373,6 @@ def main():
     if raw_observation is not None:
         append_raw_observation(raw_observation)
     tmp.replace(CSV)
-    if os.getenv('VOLARIX_MORNING_REFRESH') == 'true':
-        collect_morning_snapshot(now)
     print(f'Validated and saved: {len(df)} rows (+{len(new_dates)}), latest {df.index.max().date()}')
 
 
