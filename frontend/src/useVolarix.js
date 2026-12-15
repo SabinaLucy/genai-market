@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import {
   fetchLatest, fetchPredict, fetchAnalogues,
-  fetchShap, fetchBacktest, fetchBulletin,
+  fetchShap, fetchBacktest, fetchBulletin, fetchVixHistory,
 } from './api'
 
 function friendlyError(e) {
@@ -119,6 +119,8 @@ export default function useVolarix(page) {
   const selected={1:f1,5:f5,10:f10}[horizon]
   const predict={...selected,forecasts:{1:f1.data,5:f5.data,10:f10.data},fetching:f1.loading||f5.loading||f10.loading}
   useEffect(()=>{if(referenceDate){f1.reload();f5.reload();f10.reload()}},[referenceDate])
+  const history = useEndpoint(()=>fetchVixHistory('30D'),[])
+  useEffect(()=>{if(referenceDate)history.reload()},[referenceDate])
   const analogues = useEndpoint(() => fetchAnalogues(),      [])
   const shap      = useEndpoint(() => fetchShap(),           [])
   const backtest  = useEndpoint(() => fetchBacktest(),       [])
@@ -150,7 +152,7 @@ export default function useVolarix(page) {
 }
 
  return {
-  latest, predict, analogues, shap, backtest, bulletin,
+  latest, predict, analogues, shap, backtest, bulletin, history,
   horizon, setHorizon, refresh,
   lastUpdated:latest.updatedAt, regimeAlert, setRegimeAlert,
  }
