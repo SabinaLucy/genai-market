@@ -30,7 +30,7 @@ sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from src.ridge_forecast import fit_forecasts
 from src.analogues import get_vix_analogues, format_analogues_for_bulletin
-from src.explainability import load_explainability_cache, get_top_drivers
+from src.explainability import load_explainability_cache, get_top_drivers, classifier_snapshot, local_regime_drivers
 from src.backtesting import run_full_backtest
 from api.ask_assistant import AssistantRequest, answer as answer_assistant, attachment_from_upload
 from src.bulletin_generator import (
@@ -322,9 +322,7 @@ def _get_latest_feature_vector() -> tuple[np.ndarray, pd.Timestamp]:
 
 
 def _regime_predict_latest() -> dict:
-    feat_vec = state.master_df[state.clf_feature_cols].iloc[-1].values.reshape(1, -1)
-    proba    = state.regime_clf.predict_proba(feat_vec)[0]
-    classes  = list(state.regime_le.classes_)
+    _, classes, proba = classifier_snapshot(state.regime_clf, state.regime_le, state.clf_feature_cols, state.master_df.iloc[-1])
     pred_cls = classes[int(np.argmax(proba))]
     prob_map = {cls: round(float(p), 4) for cls, p in zip(classes, proba)}
     return {"regime": pred_cls, "regime_probabilities": prob_map,
@@ -470,14 +468,7 @@ def bulletin(request: Request):
         analogues = get_vix_analogues(state.master_df, latest_date, top_n=3)
         analogue_str = format_analogues_for_bulletin(analogues, top_n=2)
 
-        drivers_out = get_top_drivers(
-            feature_vector = feat_vec,
-            current_regime = reg_out["regime"],
-            horizon        = horizon,
-            top_n          = 3,
-            cache          = state.expl_cache,
-            le             = state.regime_le,
-        )
+        drivers_out = _local_explanation(3)
 
         prediction_dict = {
             "date"                : str(latest_date.date()),
@@ -495,10 +486,7 @@ def bulletin(request: Request):
             "regime_probability_scope": "five_trading_day_target_regime",
             "regime_probability_calibrated": False,
             "observed_regime": reg_out["observed_regime"],
-            "top_drivers"         : drivers_out["top_drivers"],
-            "explanation_scope": "historical_regime_classifier_importance",
-            "explanation_horizon_trading_days": 5,
-            "explanation_is_local": False,
+            **drivers_out,
             "week_of": str(latest_date.date()),
             "horizon": horizon,
             "ci_lower": ridge_out["interval_lo"],
@@ -548,30 +536,40 @@ def analogues():
         raise HTTPException(500, f"Analogue search failed: {exc}")
 
 
+
+def _local_explanation(top_n):
+    try:
+        return local_regime_drivers(state.regime_clf, state.regime_le,
+                                    state.clf_feature_cols, state.master_df.iloc[-1], top_n)
+    except Exception:
+        traceback.print_exc()
+        return {"top_drivers": [], "explanation_status": "unavailable",
+                "explanation_scope": "local_regime_classifier_margin",
+                "explanation_is_local": False, "explanation_horizon_trading_days": 5}
+
 @app.get("/shap", tags=["explainability"])
 def shap():
-    if state.expl_cache is None:
-        raise HTTPException(503, "Explainability cache not loaded")
+    if state.master_df is None:
+        raise HTTPException(503, "Data not loaded")
     try:
         feat_vec, _ = _get_latest_feature_vector()
         reg_out     = _regime_predict_latest()
-        drivers     = get_top_drivers(
-            feature_vector = feat_vec,
-            current_regime = reg_out["regime"],
-            horizon        = 5,
-            top_n          = 5,
-            cache          = state.expl_cache,
-            le             = state.regime_le,
-        )
+        drivers = _local_explanation(5)
+        historical = None
+        if state.expl_cache is not None:
+            try:
+                historical = get_top_drivers(feat_vec, reg_out["regime"], 5, 5,
+                                             state.expl_cache, state.regime_le)
+            except Exception:
+                traceback.print_exc()
         return safe_json(_clean({
             "date"         : state.latest_vix_date,
             **regime_payload(reg_out["regime"]),
-            "top_drivers"  : drivers["top_drivers"],
-            "explanation_scope": "historical_regime_classifier_importance",
-            "explanation_horizon_trading_days": 5,
-            "explanation_is_local": False,
-            "stability_rho": drivers.get("stability_rho"),
-            "granger_sig"  : drivers.get("granger_sig", []),
+            **reg_out,
+            **drivers,
+            "historical_importance": historical,
+            "stability_rho": None,
+            "granger_sig": historical.get("granger_sig", []) if historical else [],
         }))
     except Exception as exc:
         traceback.print_exc()
