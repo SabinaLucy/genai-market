@@ -26,11 +26,11 @@ export default function App() {
   latest, predict, analogues, shap, backtest, bulletin,
   horizon, setHorizon, refresh,
   lastUpdated, regimeAlert, setRegimeAlert,
- } = useVolarix()
+ } = useVolarix(page)
 
 
-  const regime      = latest.data?.regime      || 'ELEVATED'
-  const regimeColor = latest.data?.regime_color || REGIME_COLOR.ELEVATED
+  const regime      = latest.data?.regime      || 'Unavailable'
+  const regimeColor = latest.data?.regime_color || '#a78bfa'
 
   /* Theme: update DOM and CSS vars in the same synchronous call */
   useEffect(() => {
