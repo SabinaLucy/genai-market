@@ -11,7 +11,7 @@ class APIAlignment(unittest.TestCase):
     def test_api_responses(self):
         frame = pd.read_csv("data/processed/master_df.csv", index_col="date", parse_dates=True)
         forecasts = fit_forecasts(frame)
-        regime = {"regime": "ELEVATED", "regime_probabilities": {"LOW": .2, "ELEVATED": .7, "CRISIS": .1}}
+        regime = {"observed_regime": main._vix_to_regime(float(frame.vix.iloc[-1])), "regime": "ELEVATED", "regime_probabilities": {"LOW": .2, "ELEVATED": .7, "CRISIS": .1}}
         drivers = {"top_drivers": [], "stability_rho": None, "granger_sig": []}
         state = main.AppState()
         state.master_df = frame
@@ -25,6 +25,9 @@ class APIAlignment(unittest.TestCase):
                 self.assertEqual(response.status_code, 200, response.text)
                 data = response.json()
                 self.assertEqual(data["forecast_model"], "ridge_vix_only")
+                self.assertEqual(data["observed_regime"], regime["observed_regime"])
+                self.assertEqual(data["regime_horizon_trading_days"], 5)
+                self.assertFalse(data["regime_probability_calibrated"])
                 self.assertEqual(data["predicted_vix"], forecasts[h]["predicted_vix"])
                 self.assertEqual(data["current_vix"], round(float(frame.vix.iloc[-1]), 2))
             response = client.get("/bulletin")
