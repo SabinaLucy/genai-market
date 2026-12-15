@@ -28,3 +28,7 @@ export const REGIME_TEXT = {
   ELEVATED: '#fbbf24',
   CRISIS:   '#f87171',
 }
+
+export function stripRegimeBrackets(value) {
+  return typeof value === 'string' ? value.replace(/\[(WATCH|ALERT|STABLE|LOW|ELEVATED|CRISIS)\]/gi, '$1') : value
+}
