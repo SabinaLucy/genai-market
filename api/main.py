@@ -684,14 +684,17 @@ def get_headlines():
         from datetime import date
         today = date.today().isoformat()
         params = {
-          "q"        : "stock market OR VIX OR Federal Reserve OR inflation OR S&P 500",
+          "q"        : '"stock market" OR VIX OR "Federal Reserve" OR inflation OR "S&P 500" OR "Treasury yields" OR "Wall Street"',
           "language" : "en",
           "sortBy"   : "publishedAt",
-          "pageSize" : 6,
+          "pageSize" : 50,
           "apiKey"   : api_key,
         }
         resp = httpx.get("https://newsapi.org/v2/everything", params=params, timeout=10)
+        resp.raise_for_status()
         articles = resp.json().get("articles", [])
+        from api.news_relevance import relevant_articles
+        articles = relevant_articles(articles)
         headlines = [
             {
                 "title"      : a["title"],
