@@ -18,6 +18,7 @@ Secrets needed in GitHub repo (Settings → Secrets → Actions):
 from __future__ import annotations
 
 import os
+import json
 import sys
 from pathlib import Path
 from datetime import date, datetime, timedelta
@@ -28,6 +29,8 @@ import pandas as pd
 
 ROOT = Path(__file__).resolve().parent.parent
 CSV  = ROOT / 'data' / 'processed' / 'master_df.csv'
+
+RAW_LOG = ROOT / 'data' / 'raw' / 'market_observations.jsonl'
 
 FRED_SERIES = {
     'fedfunds': 'FEDFUNDS',
@@ -312,6 +315,7 @@ def main():
 
     # Refresh the latest observation's non-VIX features only if a new
     # trading day was added; older backfilled rows keep labeled carried data.
+    raw_observation = None
     latest_market_day = closes.index.max()
     if latest_market_day in new_dates:
         print('Fetching current macro and sentiment for latest added day')
@@ -321,6 +325,12 @@ def main():
                 df.loc[latest_market_day, col] = scale_feature(col, value)
         headlines = fetch_headlines(latest_market_day.date())
         sentiment = compute_finbert_sentiment(headlines)
+        raw_observation = {'market_date': str(latest_market_day.date()),
+                           'collected_at': datetime.now(ZoneInfo('America/New_York')).isoformat(),
+                           'vix': float(closes.loc[latest_market_day]),
+                           'macro_raw': fred_vals, 'headlines': headlines,
+                           'sentiment_raw': sentiment,
+                           'sentiment_status': 'finbert' if sentiment is not None else 'forward_fill'}
         if sentiment is not None and 'sentiment' in df.columns:
             df.loc[latest_market_day, 'sentiment'] = scale_feature('sentiment', sentiment)
             if 'sentiment_source' in df.columns:
@@ -352,6 +362,10 @@ def main():
     # Make the run idempotent: unchanged files must not trigger HF deployments.
     tmp = CSV.with_suffix('.csv.tmp')
     df.to_csv(tmp)
+    if raw_observation is not None:
+        RAW_LOG.parent.mkdir(parents=True, exist_ok=True)
+        with RAW_LOG.open('a', encoding='utf-8') as log:
+            log.write(json.dumps(raw_observation, allow_nan=False) + '\n')
     tmp.replace(CSV)
     print(f'Validated and saved: {len(df)} rows (+{len(new_dates)}), latest {df.index.max().date()}')
 
