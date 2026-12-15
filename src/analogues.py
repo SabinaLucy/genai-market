@@ -141,7 +141,7 @@ def format_analogues_for_bulletin(analogues: list[dict], top_n: int = 2) -> str:
     """
     lines = []
     for a in analogues[:top_n]:
-        date_str = pd.Timestamp(str(a["date"])).strftime("%B %Y")
+        date_str = pd.Timestamp(str(a["date"])).strftime("%B %d, %Y")
         lines.append(
             f"{date_str} (VIX {a['vix']:.1f}, {a['regime']}, similarity {a['similarity']:.3f})"
         )
@@ -285,5 +285,28 @@ def get_vix_analogues(historical_df, current_date, top_n=3,
                         "vix": round(float(row["vix"]), 2),
                         "regime": row["regime_label"],
                         "vix_return": round(float(row.get("vix_return", np.nan)), 4)})
+        match_date = eligible.index[i]
+        pos = df.index.get_loc(match_date)
+        base = float(row["vix"])
+        outcomes = {}
+        for horizon in (1, 5, 10):
+            end = pos + horizon
+            if end < len(df) and df.index[end] < q:
+                value = float(df.iloc[end]["vix"])
+                if np.isfinite(value) and base > 0:
+                    outcomes[str(horizon)] = {
+                        "date": df.index[end].date(),
+                        "vix": round(value, 2),
+                        "change_points": round(value - base, 2),
+                        "change_pct": round(100 * (value / base - 1), 2),
+                    }
+        results[-1]["forward_outcomes"] = outcomes
+        results[-1]["match_features"] = [
+            {"feature": name, "query_value": round(float(query[k]), 4),
+             "historical_value": round(float(matrix[i, k]), 4),
+             "standardized_gap": round(float(abs(matrix[i, k] - query[k]) / scale[k]), 6)}
+            for k, name in enumerate(VIX_MATCH_FEATURES)
+        ]
+        results[-1]["outcome_scope"] = "historical_observed_not_forecast"
         chosen.append(int(i))
     return results
