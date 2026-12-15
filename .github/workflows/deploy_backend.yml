@@ -2,7 +2,6 @@ name: Deploy Volarix Backend
 on:
   workflow_dispatch:
   schedule:
-    - cron: '0 12,13 * * 1-5'
     - cron: '30 21,22 * * 1-5'
   push:
     branches: [main]
@@ -35,7 +34,7 @@ jobs:
               candidates = [now.replace(hour=int(h), minute=int(minute), second=0, microsecond=0) for h in hours.split(',')]
               scheduled = min(candidates, key=lambda t: abs((now-t).total_seconds()))
               local = scheduled.astimezone(ZoneInfo('America/New_York'))
-              run = local.weekday() < 5 and (local.hour, local.minute) in ((8, 0), (17, 30))
+              run = local.weekday() < 5 and (local.hour, local.minute) == (17, 30)
           with open(os.environ['GITHUB_OUTPUT'], 'a') as f:
               f.write(f'run={str(run).lower()}\n')
           PY
