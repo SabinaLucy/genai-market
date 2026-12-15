@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react'
 import RegimeBadge from './RegimeBadge'
 import { useTheme } from '../ThemeContext'
 import { fetchHeadlines } from '../api'
-import { fmt } from '../utils'
+import { fmt, stripRegimeBrackets } from '../utils'
 
 const TILES = [
   { key: 'SUMMARY',            label: 'Market Summary',    icon: '✧', dark: { color: '#a78bfa', bg: 'rgba(139,92,246,0.12)', border: 'rgba(139,92,246,0.3)', top: 'linear-gradient(90deg,#8b5cf6,#a78bfa)' }, light: { color: '#6d28d9', bg: 'rgba(109,40,217,0.08)', border: 'rgba(109,40,217,0.25)', top: 'linear-gradient(90deg,#8b5cf6,#a78bfa)' } },
@@ -20,7 +20,7 @@ const ALL_KEYS = [...TILES, ...FULL_ROWS].map(t => t.key)
 
 function styledText(text, isLight) {
   if (!text) return text
-  const processed = text
+  const processed = stripRegimeBrackets(text)
     .replace(/(\d+\.?\d*)\s*%/g, '__PCT__$1__PCT__')
     .replace(/(ELEVATED|CRISIS|STABLE|WATCH|ALERT)/g, '__REG__$1__REG__')
     .replace(/\b(\d+\.?\d*)\b/g, '__NUM__$1__NUM__')
@@ -135,7 +135,7 @@ export default function BulletinCard({ data, loading, error, onRetry, rateLimite
           {[
             {label:'Current VIX',val:fmt(data.current_vix),note:'Latest volatility reading',icon:'◈',kind:'vix'},
             {label:'5-Day Forecast',val:fmt(data.predicted_vix),note:'Expected volatility',icon:'↘',kind:'forecast'},
-            {label:'Market Regime',val:data.regime_label || data.regime || '—',note:'Current stress classification',icon:'◇',kind:'regime'},
+            {label:'Market Regime',val:stripRegimeBrackets(data.regime_label || data.regime || '—'),note:'Current stress classification',icon:'◇',kind:'regime'},
             {label:'Confidence',val:`${data.confidence_pct ?? 90}%`,note:'Forecast interval level',icon:'◎',kind:'confidence'},
           ].map(m=><div key={m.kind} className={`vi-report-metric vi-metric-${m.kind}`}><div className="vi-metric-label"><span>{m.label}</span><span aria-hidden="true">{m.icon}</span></div><strong>{m.val}</strong><span className="vi-metric-note">{m.note}</span></div>)}
         </div>
