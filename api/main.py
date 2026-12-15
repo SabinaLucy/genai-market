@@ -522,6 +522,8 @@ def _build_current_bulletin():
             "generated_at": datetime.now(timezone.utc).isoformat(),
         })
         return _latest_bulletin
+    except HTTPException:
+        raise
     except Exception:
         traceback.print_exc()
         raise HTTPException(500, "Bulletin generation failed")
