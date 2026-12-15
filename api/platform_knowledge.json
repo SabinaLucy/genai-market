@@ -1,0 +1,54 @@
+{
+  "version": 1,
+  "core_pages": [
+    "overview",
+    "bulletin",
+    "regime",
+    "market",
+    "workspace",
+    "ask"
+  ],
+  "pages": [
+    {
+      "id": "overview",
+      "name": "Overview",
+      "description": "Latest available VIX, observed regime, 1/5/10 trading-day forecasts, 90% prediction intervals and five-day regime probabilities. Use the horizon selector or refresh control. Latest observations may be delayed; forecasts use completed daily observations."
+    },
+    {
+      "id": "bulletin",
+      "name": "Market Bulletin",
+      "description": "Market commentary, uncertainty and financial headlines. Currently labelled AI Intelligence in the redesign sidebar. Use the bulletin and headlines tools for dated evidence; headlines are not full articles or proof of causation."
+    },
+    {
+      "id": "regime",
+      "name": "Regime Analysis",
+      "description": "Observed market regime, five-day predicted regime drivers, model stability and historical analogues. SHAP explains raw class margin, not causation or Ridge forecasts. Analogue outcomes are historical observations."
+    },
+    {
+      "id": "market",
+      "name": "Market Explorer",
+      "description": "Historical VIX timeline, calendar heatmap, comparison of years, historical events and patterns, and floating Ask Volarix. Historical CSV may be cached. Calendar bands: below 20 green, 20 to below 30 yellow, 30 to below 40 orange, 40 or above red. Missing observations are not calm days. Calendar bands differ from three market regimes."
+    },
+    {
+      "id": "workspace",
+      "name": "My Workspace",
+      "description": "Personal research widgets, market snapshot, forecasts, regime, backtest, trend, market intelligence, historical comparison and threshold alerts. Preferences and saved snapshots are local to the browser; alerts are not background or email alerts. Assistant cannot read saved personal data."
+    },
+    {
+      "id": "ask",
+      "name": "Ask Volarix",
+      "description": "Financial and general questions, Auto (Adaptive), Simple, Detailed and Technical modes, image and PDF uploads. Shared limit of 10 requests per hour; uploads processed in memory."
+    },
+    {
+      "id": "backtest",
+      "name": "Backtesting",
+      "description": "Historical strategy evaluation; past results do not guarantee future returns."
+    },
+    {
+      "id": "about",
+      "name": "About",
+      "description": "Project information and educational purpose."
+    }
+  ],
+  "notes": "Educational portfolio project, not a trading service. Use actual sidebar labels; mobile navigation may differ. Do not claim to navigate or change user settings. Yahoo Finance latest available observations may be delayed or fall back to daily data. Completed daily dataset update is scheduled weekdays at 5:30 PM Eastern; successful refresh is not guaranteed. Observed regimes: LOW below 20, ELEVATED 20 to below 30, CRISIS 30 or above. Forecast horizons are trading days. Use tools for current values. Interface availability may vary by deployed version."
+}
