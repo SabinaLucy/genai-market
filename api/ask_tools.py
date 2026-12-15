@@ -8,7 +8,7 @@ TOOLS = [
         ("forecast", "Actual Volarix forecast and calibrated interval for one supported horizon. Call for each requested horizon.", {"type":"object","properties":{"horizon":{"type":"integer","enum":[1,5,10]}},"required":["horizon"],"additionalProperties":False}),
         ("headlines", "Latest available financial headlines, dates and source URLs; not full articles.", {"type":"object","properties":{},"additionalProperties":False}),
         ("bulletin", "Most recently generated bulletin in this server process, if available.", {"type":"object","properties":{},"additionalProperties":False}),
-        ("analogues", "Historical market comparisons.", {"type":"object","properties":{},"additionalProperties":False}),
+        ("analogues", "Historical VIX pattern comparisons with observed 1, 5 and 10 trading-day outcomes and feature gaps; not forecasts.", {"type":"object","properties":{},"additionalProperties":False}),
         ("drivers", "Local five-day regime classifier SHAP in raw margin units when available; historical importance separately; not causal or Ridge attribution.", {"type":"object","properties":{},"additionalProperties":False}),
         ("history", "Historical VIX observations.", {"type":"object","properties":{"range":{"type":"string","enum":["7D","30D","90D","1Y"]}},"required":["range"],"additionalProperties":False}),
         ("backtest", "Historical strategy evaluation, not future returns.", {"type":"object","properties":{},"additionalProperties":False}),
