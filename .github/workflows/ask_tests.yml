@@ -54,3 +54,20 @@ jobs:
               assert response.json()["explanation_status"] == "available"
           print("Actual artifact and API integration validated:", len(frame.tail(20)), "observations")
           PY
+      - name: Check actual Yahoo Finance intraday provider
+        continue-on-error: true
+        run: |
+          python - <<'PY'
+          from api import main
+          import pandas as pd
+          from fastapi.testclient import TestClient
+          main.state.master_df = pd.read_csv("data/processed/master_df.csv", index_col="date", parse_dates=True)
+          main.state.latest_vix_date = str(main.state.master_df.index[-1].date())
+          response = TestClient(main.app).get("/latest")
+          assert response.status_code == 200, response.text
+          payload = response.json()
+          print("Yahoo provider check:", payload)
+          assert payload["data_source"] == "live", "Provider unavailable or older than dataset; fallback used"
+          assert payload["vix_observation_timestamp"]
+          assert payload["regime"] == main._vix_to_regime(payload["vix"])
+          PY
