@@ -1,3 +1,4 @@
+import { stripRegimeBrackets } from '../utils'
 const CFG = {
   LOW:      { color: '#22c55e', text: '#4ade80', bg: 'rgba(34,197,94,0.1)',   border: 'rgba(34,197,94,0.3)',   glow: 'rgba(34,197,94,0.15)'   },
   ELEVATED: { color: '#f59e0b', text: '#fbbf24', bg: 'rgba(245,158,11,0.1)',  border: 'rgba(245,158,11,0.3)',  glow: 'rgba(245,158,11,0.15)'  },
@@ -25,7 +26,7 @@ export default function RegimeBadge({ regime, regimeLabel, size = 'md' }) {
         background: c.color, display: 'inline-block',
         position: 'relative', flexShrink: 0,
       }} className={regime === 'CRISIS' ? 'pulse-ring' : ''} />
-      {regimeLabel || `[${regime}]`}
+      {stripRegimeBrackets(regimeLabel || regime)}
     </span>
   )
 }

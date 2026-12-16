@@ -14,22 +14,23 @@ import BulletinPage  from './pages/BulletinPage'
 import AskPage       from './pages/AskPage'
 import BacktestPage  from './pages/BacktestPage'
 import AboutPage     from './pages/AboutPage'
+import { MarketExplorer, WorkspacePage, NewFeatureTheme } from './pages/ExpansionPages'
 
 export default function App() {
   const isMobile = useIsMobile()
   const [page,   setPage]   = useState('overview')
-  const [isDark, setIsDark] = useState(true)
-  const [showSplash, setShowSplash] = useState(isMobile)
+  const [isDark, setIsDark] = useState(() => localStorage.getItem('volarix-theme') !== 'light')
+  const [showSplash, setShowSplash] = useState(() => window.matchMedia('(max-width: 768px)').matches && !sessionStorage.getItem('volarix-splash-seen'))
 
   const {
-  latest, predict, analogues, shap, backtest, bulletin,
+  latest, predict, analogues, shap, backtest, bulletin, history,
   horizon, setHorizon, refresh,
   lastUpdated, regimeAlert, setRegimeAlert,
- } = useVolarix()
+ } = useVolarix(page)
 
 
-  const regime      = latest.data?.regime      || 'ELEVATED'
-  const regimeColor = latest.data?.regime_color || REGIME_COLOR.ELEVATED
+  const regime      = latest.data?.regime      || 'Unavailable'
+  const regimeColor = latest.data?.regime_color || '#a78bfa'
 
   /* Theme: update DOM and CSS vars in the same synchronous call */
   useEffect(() => {
@@ -39,6 +40,7 @@ export default function App() {
     } else {
       root.classList.add('light')
     }
+    localStorage.setItem('volarix-theme', isDark ? 'dark' : 'light')
   }, [isDark])
 
   /* Scroll to top on page change */
@@ -68,19 +70,21 @@ export default function App() {
   }, [latest.data?.vix, regime])
 
   const pages = {
-    overview: <OverviewPage latest={latest} predict={predict} horizon={horizon} setHorizon={setHorizon} lastUpdated={lastUpdated} onRefresh={refresh} />,
-    regime:   <RegimePage   latest={latest} analogues={analogues} shap={shap} />,
+    overview: <OverviewPage history={history} latest={latest} predict={predict} horizon={horizon} setHorizon={setHorizon} lastUpdated={lastUpdated} onRefresh={refresh} />,
+    regime:   <RegimePage predict={predict} latest={latest} analogues={analogues} shap={shap} />,
     bulletin: <BulletinPage bulletin={bulletin} latest={latest} />,
-    ask:      <AskPage      bulletinData={bulletin.data} latest={latest} />,
+    ask:      <AskPage onNav={setPage} bulletinData={bulletin.data} latest={latest} />,
     backtest: <BacktestPage backtest={backtest} />,
     about:    <AboutPage />,
+    market: <NewFeatureTheme><MarketExplorer latest={latest} analogues={analogues} /></NewFeatureTheme>,
+    workspace: <NewFeatureTheme><WorkspacePage latest={latest} predict={predict} backtest={backtest} bulletin={bulletin} onNav={setPage} /></NewFeatureTheme>,
   }
 
   const toggleTheme = () => setIsDark(d => !d)
 
   return (
     <ThemeContext.Provider value={isDark}>
-      {showSplash && <SplashScreen onDone={() => setShowSplash(false)} />}
+      {showSplash && <SplashScreen onDone={() => { sessionStorage.setItem('volarix-splash-seen', '1'); setShowSplash(false) }} />}
       <RegimeToast alert={regimeAlert} onDismiss={() => setRegimeAlert(null)} />
 
       <div style={{

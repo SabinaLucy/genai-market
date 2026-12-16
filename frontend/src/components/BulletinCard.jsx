@@ -2,13 +2,13 @@ import { useState, useEffect } from 'react'
 import RegimeBadge from './RegimeBadge'
 import { useTheme } from '../ThemeContext'
 import { fetchHeadlines } from '../api'
-import { fmt } from '../utils'
+import { fmt, stripRegimeBrackets } from '../utils'
 
 const TILES = [
-  { key: 'SUMMARY',            label: 'Summary',           icon: '◈', dark: { color: '#a78bfa', bg: 'rgba(139,92,246,0.12)', border: 'rgba(139,92,246,0.3)', top: 'linear-gradient(90deg,#8b5cf6,#a78bfa)' }, light: { color: '#6d28d9', bg: 'rgba(109,40,217,0.08)', border: 'rgba(109,40,217,0.25)', top: 'linear-gradient(90deg,#8b5cf6,#a78bfa)' } },
-  { key: 'KEY DRIVERS',        label: 'Key Drivers',       icon: '↑', dark: { color: '#fbbf24', bg: 'rgba(245,158,11,0.10)', border: 'rgba(245,158,11,0.3)', top: 'linear-gradient(90deg,#f59e0b,#fbbf24)' }, light: { color: '#b45309', bg: 'rgba(180,83,9,0.08)',    border: 'rgba(180,83,9,0.25)',    top: 'linear-gradient(90deg,#f59e0b,#fbbf24)' } },
+  { key: 'SUMMARY',            label: 'Market Summary',    icon: '✧', dark: { color: '#a78bfa', bg: 'rgba(139,92,246,0.12)', border: 'rgba(139,92,246,0.3)', top: 'linear-gradient(90deg,#8b5cf6,#a78bfa)' }, light: { color: '#6d28d9', bg: 'rgba(109,40,217,0.08)', border: 'rgba(109,40,217,0.25)', top: 'linear-gradient(90deg,#8b5cf6,#a78bfa)' } },
+  { key: 'KEY DRIVERS',        label: 'Key Market Drivers', icon: '↗', dark: { color: '#fbbf24', bg: 'rgba(245,158,11,0.10)', border: 'rgba(245,158,11,0.3)', top: 'linear-gradient(90deg,#f59e0b,#fbbf24)' }, light: { color: '#b45309', bg: 'rgba(180,83,9,0.08)',    border: 'rgba(180,83,9,0.25)',    top: 'linear-gradient(90deg,#f59e0b,#fbbf24)' } },
   { key: 'HISTORICAL CONTEXT', label: 'Historical Context',icon: '◎', dark: { color: '#4ade80', bg: 'rgba(34,197,94,0.10)',  border: 'rgba(34,197,94,0.3)',  top: 'linear-gradient(90deg,#22c55e,#4ade80)' }, light: { color: '#15803d', bg: 'rgba(21,128,61,0.08)',  border: 'rgba(21,128,61,0.25)',   top: 'linear-gradient(90deg,#22c55e,#4ade80)' } },
-  { key: 'SIGNAL',             label: 'Signal',             icon: '▲', dark: { color: '#c4b5fd', bg: 'rgba(124,58,237,0.10)', border: 'rgba(124,58,237,0.3)', top: 'linear-gradient(90deg,#7c3aed,#c4b5fd)' }, light: { color: '#5b21b6', bg: 'rgba(91,33,182,0.08)',  border: 'rgba(91,33,182,0.25)',   top: 'linear-gradient(90deg,#7c3aed,#c4b5fd)' } },
+  { key: 'SIGNAL',             label: 'Market Signal',     icon: '◎', dark: { color: '#c4b5fd', bg: 'rgba(124,58,237,0.10)', border: 'rgba(124,58,237,0.3)', top: 'linear-gradient(90deg,#7c3aed,#c4b5fd)' }, light: { color: '#5b21b6', bg: 'rgba(91,33,182,0.08)',  border: 'rgba(91,33,182,0.25)',   top: 'linear-gradient(90deg,#7c3aed,#c4b5fd)' } },
 ]
 
 const FULL_ROWS = [
@@ -20,7 +20,7 @@ const ALL_KEYS = [...TILES, ...FULL_ROWS].map(t => t.key)
 
 function styledText(text, isLight) {
   if (!text) return text
-  const processed = text
+  const processed = stripRegimeBrackets(text)
     .replace(/(\d+\.?\d*)\s*%/g, '__PCT__$1__PCT__')
     .replace(/(ELEVATED|CRISIS|STABLE|WATCH|ALERT)/g, '__REG__$1__REG__')
     .replace(/\b(\d+\.?\d*)\b/g, '__NUM__$1__NUM__')
@@ -68,7 +68,7 @@ function parseBulletin(raw) {
   return map
 }
 
-export default function BulletinCard({ data, loading, error, onRetry }) {
+export default function BulletinCard({ data, loading, error, onRetry, rateLimited = false, retryAfter = 0, cachedAt = null }) {
   const [copied,    setCopied]    = useState(false)
   const [headlines, setHeadlines] = useState([])
   const [headlinesLoading, setHeadlinesLoading] = useState(true)
@@ -102,11 +102,11 @@ export default function BulletinCard({ data, loading, error, onRetry }) {
     </div>
   )
 
-  if (error) return (
+  if (error && !data) return (
     <div className="card" style={{ padding: 24, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12, paddingTop: 48, paddingBottom: 48 }}>
       <span style={{ fontSize: 24 }}>⚠</span>
-      <p style={{ fontSize: 13, color: 'var(--text-2)' }}>{error}</p>
-      {onRetry && <button onClick={onRetry} style={{ fontSize: 12, padding: '6px 14px', borderRadius: 8, border: '1px solid var(--border-light)', color: 'var(--text-1)', background: 'transparent', cursor: 'pointer' }}>Retry</button>}
+      <p style={{ fontSize: 13, color: 'var(--text-2)' }}>{rateLimited ? 'AI report limit reached. Please try again after the cooldown. No previous report is cached in this browser yet.' : error}</p>
+      {onRetry && !rateLimited && <button onClick={onRetry} style={{ fontSize: 12, padding: '6px 14px', borderRadius: 8, border: '1px solid var(--border-light)', color: 'var(--text-1)', background: 'transparent', cursor: 'pointer' }}>Retry</button>}
     </div>
   )
 
@@ -123,166 +123,69 @@ export default function BulletinCard({ data, loading, error, onRetry }) {
   return (
     <div style={{ borderRadius: 20, overflow: 'hidden', border: `1px solid ${borderColor}`, boxShadow: isLight ? '0 8px 40px rgba(0,0,0,0.10)' : '0 8px 40px rgba(0,0,0,0.5)' }}>
 
-      {/* Header */}
-      <div style={{ padding: isMobile ? '16px 18px' : '22px 28px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: hdrBg, borderBottom: `2px solid ${hdrBorder}`, flexWrap: 'wrap', gap: 10 }}>
-        <div>
-          <div style={{ fontSize: 9, color: isLight ? '#b45309' : '#fbbf24', fontFamily: 'JetBrains Mono, monospace', opacity: 0.8, textTransform: 'uppercase', letterSpacing: '0.1em', marginBottom: 4 }}>
-            Volarix Intelligence · {data.date}
-          </div>
-          <div style={{ fontSize: isMobile ? 15 : 18, fontWeight: 700, color: 'var(--text-1)', letterSpacing: '-0.02em' }}>Market Stress Report</div>
+      {(rateLimited || error) && <div className="vi-cache-notice" role="status">{rateLimited ? 'AI report limit reached. Displaying the latest saved report' : 'Unable to refresh the AI report. Displaying the latest saved report'}{cachedAt ? ` · Saved ${new Date(cachedAt).toLocaleString()}` : ''}. {rateLimited ? 'Please try again after the request limit resets.' : 'You can retry when the service is available.'}</div>}
+      {/* Purple glass market stress report, live figures and existing actions */}
+      <div className="vi-report-top">
+        <div className="vi-report-heading">
+          <span className="vi-report-icon" aria-hidden="true">✧</span>
+          <div className="vi-report-heading-text"><span className="vi-report-eyebrow">VOLARIX INTELLIGENCE · {data.date}</span><h2>Market Stress Report</h2><p>AI-powered market assessment</p></div>
+          <div className="vi-report-actions"><RegimeBadge regime={data.regime} regimeLabel={data.regime_label} size="md"/><button onClick={handleCopy} className="vi-copy-btn">{copied ? '✓ Copied' : 'Copy'}</button></div>
         </div>
-        <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
-          <RegimeBadge regime={data.regime} regimeLabel={data.regime_label} size="md" />
-          <button onClick={handleCopy} style={{ fontSize: 11, padding: '5px 12px', borderRadius: 8, border: '1px solid var(--border-light)', color: copied ? '#4ade80' : 'var(--text-1)', background: isLight ? '#fff' : 'rgba(255,255,255,0.05)', cursor: 'pointer', fontFamily: 'JetBrains Mono, monospace', transition: 'color 0.2s' }}>
-            {copied ? '✓' : 'Copy'}
-          </button>
+        <div className="vi-report-metrics">
+          {[
+            {label:'Current VIX',val:fmt(data.current_vix),note:'Latest volatility reading',icon:'◈',kind:'vix'},
+            {label:'5-Day Forecast',val:fmt(data.predicted_vix),note:'Expected volatility',icon:'↘',kind:'forecast'},
+            {label:'Market Regime',val:stripRegimeBrackets(data.regime_label || data.regime || '—'),note:'Current stress classification',icon:'◇',kind:'regime'},
+            {label:'Confidence',val:data.confidence_pct!=null?`${data.confidence_pct}%`:'—',note:'Forecast interval level',icon:'◎',kind:'confidence'},
+          ].map(m=><div key={m.kind} className={`vi-report-metric vi-metric-${m.kind}`}><div className="vi-metric-label"><span>{m.label}</span><span aria-hidden="true">{m.icon}</span></div><strong>{m.val}</strong><span className="vi-metric-note">{m.note}</span></div>)}
         </div>
+        <p className="vi-report-footnote">Forecasts reflect model estimates and may change as new market data becomes available.</p>
       </div>
 
-      {/* 4-stat strip */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4,1fr)', background: statRowBg }}>
-        {[
-          { label: 'Current VIX', val: fmt(data.current_vix),          color: isLight ? '#b45309' : '#fbbf24' },
-          { label: 'Forecast 5d', val: `${fmt(data.predicted_vix)} ↓`, color: isLight ? '#15803d' : '#4ade80' },
-          { label: 'Regime',      val: data.regime || '—',              color: data.regime === 'LOW' ? (isLight ? '#15803d' : '#4ade80') : data.regime === 'CRISIS' ? (isLight ? '#dc2626' : '#f87171') : (isLight ? '#b45309' : '#fbbf24') },
-          { label: 'Confidence',  val: `${data.confidence_pct || 90}%`, color: isLight ? '#5b21b6' : '#c4b5fd' },
-        ].map(({ label, val, color }, i, arr) => (
-          <div key={label} style={{ padding: isMobile ? '10px 12px' : '13px 20px', borderRight: i < arr.length - 1 ? `1px solid ${statBorder}` : 'none', background: statBg }}>
-            <div style={{ fontSize: 8, color: 'var(--text-3)', fontFamily: 'JetBrains Mono, monospace', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 3 }}>{label}</div>
-            <div style={{ fontSize: isMobile ? 16 : 22, fontWeight: 700, fontFamily: 'JetBrains Mono, monospace', color }}>{val}</div>
-          </div>
-        ))}
-      </div>
-
-      {/* 2x2 tile grid — single column on mobile */}
-      <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr', gap: isMobile ? 10 : 16, padding: isMobile ? '12px' : '20px', background: gridBg }}>
-        {TILES.map(tile => {
+      {/* Decorative intelligence cards — original AI bulletin sections retained */}
+      <div className="vi-card-grid">
+        {TILES.map((tile, i) => {
           const c = isLight ? tile.light : tile.dark
-          return (
-            <div key={tile.key} style={{
-              borderRadius: 16,
-              padding: isMobile ? '16px 18px' : '28px 28px',
-              position: 'relative',
-              overflow: 'hidden',
-              border: `1px solid ${c.border}`,
-              background: isLight ? '#ffffff' : 'linear-gradient(145deg,#13131f,#0e0e1a)',
-              boxShadow: isLight ? '0 4px 20px rgba(0,0,0,0.07), 0 1px 0 rgba(255,255,255,0.9) inset' : '0 4px 20px rgba(0,0,0,0.4), 0 1px 0 rgba(255,255,255,0.06) inset',
-              transition: 'transform 0.2s, box-shadow 0.2s',
-            }}>
-              <div style={{ position: 'absolute', top: 0, left: 0, right: 0, height: 3, background: c.top, borderRadius: '16px 16px 0 0' }} />
-              <div style={{ position: 'absolute', top: -40, right: -40, width: 100, height: 100, borderRadius: '50%', background: c.color, opacity: isLight ? 0.05 : 0.06 }} />
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12 }}>
-                <div style={{ width: 30, height: 30, borderRadius: 9, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 13, flexShrink: 0, background: c.bg, border: `1px solid ${c.border}`, color: c.color, boxShadow: isLight ? 'none' : `0 0 10px ${c.border}` }}>
-                  {tile.icon}
-                </div>
-                <div style={{ fontSize: 15, fontWeight: 800, letterSpacing: '0.08em', textTransform: 'uppercase', fontFamily: 'JetBrains Mono, monospace', color: c.color, textShadow: isLight ? 'none' : `0 0 20px ${c.border}` }}>
-                  {tile.label}
-                </div>
+          const subtitles = ['THE BIG PICTURE', "WHAT'S MOVING MARKETS", 'LOOKING BACK', 'AI INTERPRETATION']
+          const footers = ['Market overview', 'Influencing factors', 'Past comparisons', 'Model insights']
+          const lines = [
+            'M0 19 Q12 2 24 14 T48 9 T75 3',
+            'M0 22 L12 17 L23 20 L37 7 L51 12 L64 3 L75 1',
+            'M0 18 Q10 2 20 18 T40 18 T60 18 T75 8',
+            'M0 22 Q14 20 24 13 T47 16 T75 2',
+          ]
+          return <article className={`vi-intelligence-card vi-card-${i}`} key={tile.key} style={{ '--vi-accent': c.color, '--vi-glow': c.bg, '--vi-border': c.border }}>
+            <div className="vi-card-stripe" style={{background:c.top}} />
+            <div className="vi-card-head">
+              <span className="vi-card-icon" aria-hidden="true">{tile.icon}</span>
+              <div className="vi-card-ornament" aria-hidden="true">
+                <span>0{i+1}</span>
+                <svg viewBox="0 0 75 26" width="75" height="26"><path d={lines[i]} fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round"/><circle cx="73" cy={i===0?3:i===1?1:i===2?8:2} r="3" fill="currentColor"/></svg>
               </div>
-              <p style={{ fontSize: 13, color: 'var(--text-1)', lineHeight: 1.75 }}>
-                {styledText(sections[tile.key] || 'Loading analysis…', isLight)}
-              </p>
             </div>
-          )
+            <div className="vi-card-eyebrow">{subtitles[i]}</div>
+            <h3 className="vi-card-title">{tile.label}</h3>
+            <p className="vi-card-body">{styledText(sections[tile.key] || 'Analysis unavailable for this section.', isLight)}</p>
+            <div className="vi-card-footer"><span>{footers[i]}</span><span className="vi-card-arrow" aria-hidden="true">↗</span></div>
+          </article>
         })}
       </div>
 
-     {/* Uncertainty */}
-      {FULL_ROWS.slice(0,1).map(tile => {
-        if (!sections[tile.key]) return null
-        const c = isLight ? tile.light : tile.dark
-        return (
-          <div key={tile.key} style={{ padding: isMobile ? '14px 18px' : '18px 28px', borderTop: `1px solid ${isLight ? 'rgba(0,0,0,0.07)' : 'rgba(255,255,255,0.06)'}`, display: 'flex', gap: 14, background: c.rowBg }}>
-            <div style={{ width: 30, height: 30, borderRadius: 9, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 14, flexShrink: 0, background: c.bg, border: `1px solid ${c.border}`, color: c.color }}>{tile.icon}</div>
-            <div style={{ flex: 1 }}>
-              <div style={{ fontSize: 15, fontWeight: 800, letterSpacing: '0.08em', textTransform: 'uppercase', fontFamily: 'JetBrains Mono, monospace', marginBottom: 8, color: c.color }}>{tile.label}</div>
-              <p style={{ fontSize: 13, color: 'var(--text-1)', lineHeight: 1.75 }}>{styledText(sections[tile.key], isLight)}</p>
-            </div>
-          </div>
-        )
-      })}
+      {sections.UNCERTAINTY && <section className="vi-lower-panel vi-uncertainty">
+        <div className="vi-section-heading"><span className="vi-section-icon">◇</span><div><h2>Forecast Uncertainty</h2><p>Understanding the possible range of future volatility</p></div></div>
+        <p className="vi-lower-body">{styledText(sections.UNCERTAINTY, isLight)}</p>
+      </section>}
 
-      {/* Today's Headlines */}
-      {(headlinesLoading || headlines.length > 0) && (
-        <div style={{
-          borderTop: `1px solid ${isLight ? 'rgba(0,0,0,0.07)' : 'rgba(255,255,255,0.06)'}`,
-          overflow: 'hidden',
-        }}>
-          {/* Animated top bar */}
-          <div style={{ height: 3, background: 'linear-gradient(90deg,#7c3aed,#06b6d4,#7c3aed)', backgroundSize: '200% 100%', animation: 'shimmer 3s linear infinite' }} />
-          <style>{`@keyframes shimmer{0%{background-position:200% 0}100%{background-position:-200% 0}} @keyframes livepulse{0%,100%{opacity:1}50%{opacity:0.4}}`}</style>
+      {(headlinesLoading || headlines.length > 0) && <section className="vi-news-section">
+        <div className="vi-section-heading"><span className="vi-section-icon">▤</span><div><h2>Market News &amp; Headlines</h2><p>Financial news and market developments</p></div>{!headlinesLoading&&<span className="vi-news-count">{headlines.length} stories</span>}</div>
+        {headlinesLoading ? <div className="vi-news-grid">{[1,2,3].map(i=><div className="vi-news-card" key={i}><div className="skeleton" style={{height:130}}/><div className="skeleton" style={{height:16,margin:16}}/></div>)}</div> : <div className="vi-news-grid">{headlines.map((h,i)=><a className="vi-news-card" key={h.url||i} href={typeof h.url==='string'&&/^https?:\/\//i.test(h.url)?h.url:undefined} target="_blank" rel="noopener noreferrer">
+          {h.urlToImage||h.image_url||h.image ? <><img className="vi-news-image" src={h.urlToImage||h.image_url||h.image} alt="" loading="lazy" onError={e=>{e.currentTarget.style.display='none';e.currentTarget.nextElementSibling.hidden=false}}/><div hidden className="vi-news-placeholder" aria-hidden="true">✧</div></> : <div className="vi-news-placeholder" aria-hidden="true">✧</div>}
+          <div className="vi-news-content"><span className="vi-news-source">{h.source||'Financial news'}</span><h3>{h.title}</h3><div className="vi-news-meta"><span>{h.publishedAt&&!Number.isNaN(new Date(h.publishedAt).getTime())?new Date(h.publishedAt).toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}):'Publication date unavailable'}</span><span aria-hidden="true">↗</span></div></div>
+        </a>)}</div>}
+      </section>}
 
-          {/* Header */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: isMobile ? '14px 16px 10px' : '16px 28px 12px', borderBottom: `1px solid ${isLight ? 'rgba(0,0,0,0.06)' : 'rgba(255,255,255,0.05)'}`, background: isLight ? 'rgba(99,102,241,0.03)' : 'rgba(99,102,241,0.04)' }}>
-            <div style={{ width: 34, height: 34, borderRadius: 9, display: 'flex', alignItems: 'center', justifyContent: 'center', background: isLight ? 'rgba(139,92,246,0.1)' : 'rgba(139,92,246,0.15)', border: `1px solid ${isLight ? 'rgba(139,92,246,0.25)' : 'rgba(139,92,246,0.3)'}`, flexShrink: 0 }}>
-              <span style={{ fontSize: 16 }}>📰</span>
-            </div>
-            <div style={{ flex: 1 }}>
-              <div style={{ fontSize: 12, fontWeight: 700, letterSpacing: '0.1em', fontFamily: 'JetBrains Mono, monospace', color: isLight ? '#6d28d9' : '#a78bfa' }}>TODAY'S HEADLINES</div>
-              <div style={{ fontSize: 11, color: 'var(--text-3)', fontFamily: 'JetBrains Mono, monospace', marginTop: 1 }}>Live financial news · {headlines.length} stories</div>
-            </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 5, background: 'rgba(34,197,94,0.1)', border: '1px solid rgba(34,197,94,0.25)', borderRadius: 20, padding: '4px 10px', flexShrink: 0 }}>
-              <div style={{ width: 6, height: 6, borderRadius: '50%', background: '#22c55e', animation: 'livepulse 2s ease-in-out infinite' }} />
-              <span style={{ fontFamily: 'JetBrains Mono, monospace', fontSize: 10, color: '#22c55e', fontWeight: 600 }}>LIVE</span>
-            </div>
-          </div>
+      {sections.DISCLAIMER && <section className="vi-lower-panel vi-disclaimer"><div className="vi-section-heading"><span className="vi-section-icon">ⓘ</span><div><h2>About This Analysis</h2></div></div><p className="vi-lower-body">{styledText(sections.DISCLAIMER,isLight)}</p></section>}
 
-          {/* Items */}
-          {headlinesLoading ? (
-            <div style={{ padding: isMobile ? '12px 16px' : '12px 28px', display: 'flex', flexDirection: 'column', gap: 10, background: isLight ? 'rgba(99,102,241,0.02)' : 'rgba(99,102,241,0.03)' }}>
-              {[1,2,3].map(i => <div key={i} className="skeleton" style={{ height: 48, borderRadius: 8 }} />)}
-            </div>
-          ) : (
-            <div style={{ background: isLight ? 'rgba(99,102,241,0.02)' : 'rgba(99,102,241,0.03)' }}>
-              {headlines.map((h, i) => (
-                <a key={i} href={h.url} target="_blank" rel="noopener noreferrer" style={{
-                  display: 'flex', alignItems: 'flex-start', gap: 14,
-                  padding: isMobile ? '12px 16px' : '13px 28px',
-                  borderBottom: i < headlines.length - 1 ? `1px solid ${isLight ? 'rgba(0,0,0,0.05)' : 'rgba(255,255,255,0.04)'}` : 'none',
-                  textDecoration: 'none',
-                  transition: 'background 0.15s',
-                  cursor: 'pointer',
-                }}
-                  onMouseEnter={e => e.currentTarget.style.background = isLight ? 'rgba(99,102,241,0.06)' : 'rgba(99,102,241,0.08)'}
-                  onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
-                >
-                  <span style={{ fontFamily: 'JetBrains Mono, monospace', fontSize: 12, fontWeight: 600, color: isLight ? 'rgba(109,40,217,0.5)' : 'rgba(167,139,250,0.5)', flexShrink: 0, minWidth: 22, marginTop: 2 }}>{String(i+1).padStart(2,'0')}</span>
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <p style={{ fontSize: 14, color: 'var(--text-1)', lineHeight: 1.5, margin: '0 0 6px', fontWeight: 400 }}>{h.title}</p>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                      <span style={{ fontFamily: 'JetBrains Mono, monospace', fontSize: 10, fontWeight: 500, color: '#0891b2', background: 'rgba(6,182,212,0.1)', border: '1px solid rgba(6,182,212,0.22)', borderRadius: 4, padding: '2px 7px' }}>{h.source}</span>
-                      <span style={{ fontSize: 10, color: 'var(--text-3)' }}>·</span>
-                      <span style={{ fontFamily: 'JetBrains Mono, monospace', fontSize: 11, color: 'var(--text-3)' }}>{new Date(h.publishedAt).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}</span>
-                    </div>
-                  </div>
-                  <span style={{ fontSize: 14, color: 'var(--text-3)', flexShrink: 0, marginTop: 2, transition: 'all 0.15s' }}>↗</span>
-                </a>
-              ))}
-            </div>
-          )}
-
-          {/* Footer */}
-          <div style={{ padding: isMobile ? '8px 16px' : '8px 28px', background: isLight ? 'rgba(99,102,241,0.03)' : 'rgba(0,0,0,0.2)', borderTop: `1px solid ${isLight ? 'rgba(0,0,0,0.05)' : 'rgba(255,255,255,0.04)'}` }}>
-            <span style={{ fontFamily: 'JetBrains Mono, monospace', fontSize: 10, color: 'var(--text-3)' }}>Refreshes hourly · click any headline to read full article</span>
-          </div>
-        </div>
-      )}
-
-      {/* Disclaimer */}
-      {FULL_ROWS.slice(1).map(tile => {
-        if (!sections[tile.key]) return null
-        const c = isLight ? tile.light : tile.dark
-        return (
-          <div key={tile.key} style={{ padding: isMobile ? '14px 18px' : '18px 28px', borderTop: `1px solid ${isLight ? 'rgba(0,0,0,0.07)' : 'rgba(255,255,255,0.06)'}`, display: 'flex', gap: 14, background: c.rowBg }}>
-            <div style={{ width: 30, height: 30, borderRadius: 9, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 14, flexShrink: 0, background: c.bg, border: `1px solid ${c.border}`, color: c.color }}>{tile.icon}</div>
-            <div style={{ flex: 1 }}>
-              <div style={{ fontSize: 15, fontWeight: 800, letterSpacing: '0.08em', textTransform: 'uppercase', fontFamily: 'JetBrains Mono, monospace', marginBottom: 8, color: c.color }}>{tile.label}</div>
-              <p style={{ fontSize: 13, color: 'var(--text-1)', lineHeight: 1.75 }}>{styledText(sections[tile.key], isLight)}</p>
-            </div>
-          </div>
-        )
-      })}
-  
   <div style={{ padding: '10px 28px', fontSize: 10, color: 'var(--text-3)', fontFamily: 'JetBrains Mono, monospace', borderTop: `1px solid ${isLight ? 'rgba(0,0,0,0.07)' : 'rgba(255,255,255,0.05)'}`, background: isLight ? '#f9f9ff' : 'rgba(0,0,0,0.2)' }}>
         Generated {data.generated_at ? new Date(data.generated_at).toLocaleTimeString() : '—'} · Automated quantitative system
       </div>
