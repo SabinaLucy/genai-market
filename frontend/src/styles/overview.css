@@ -99,3 +99,8 @@
 .vol-news .vol-explore-news:active{transform:scale(.98)}
 .vol-news .vol-explore-news:focus-visible{outline:2px solid #b897ff;outline-offset:3px}
 @media(prefers-reduced-motion:reduce){.vol-news .vol-explore-news{transition:none}.vol-news .vol-explore-news:hover,.vol-news .vol-explore-news:active{transform:none}}
+
+/* Keep news content in normal flow so long headlines cannot clip the badge. */
+.vol-news .vol-story{display:flex;flex-direction:column;justify-content:flex-end}
+.vol-news .vol-story-content{position:relative;inset:auto;width:100%;min-width:0;overflow-wrap:anywhere}
+.vol-news .vol-story p{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
