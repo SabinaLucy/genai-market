@@ -330,7 +330,7 @@ const history = messages.slice(-10).filter(m => m.role === 'user' || m.role === 
                   {m.role === 'user' ? <span style={{ fontSize: 10, fontWeight: 700, color: '#c4b5fd', fontFamily: 'var(--font-sans)' }}>U</span> : <VolarixLogo collapsed />}
                 </div>
                 <div className={m.role === 'user' ? 'bubble-user' : 'bubble-ai'} style={{ padding: '10px 13px', maxWidth: '85%', color: 'var(--text-1)', display: 'flex', flexDirection: 'column', gap: 2 }}>
-                  {m.role === 'ai' ? <AssistantResponse text={m.text} onNav={onNav}/> : <p style={{ fontSize: 14, lineHeight: 1.75, margin: 0 }}>{m.text}</p>}{m.file?<AttachmentPreview file={m.file}/>:m.attachmentLabel?<small style={{display:'block',opacity:.7,overflowWrap:'anywhere'}}>{m.attachmentLabel} (preview unavailable)</small>:null}
+                  {m.file?<AttachmentPreview file={m.file}/>:m.attachmentLabel?<small style={{display:'block',opacity:.7,overflowWrap:'anywhere'}}>{m.attachmentLabel} (preview unavailable)</small>:null}{m.role === 'ai' ? <AssistantResponse text={m.text} onNav={onNav}/> : <p style={{ fontSize: 14, lineHeight: 1.75, margin: 0 }}>{m.text}</p>}
                 </div>
               </div>
             ))}
@@ -399,7 +399,7 @@ const history = messages.slice(-10).filter(m => m.role === 'user' || m.role === 
                   {m.role === 'user' ? <span style={{ fontSize: 11, fontWeight: 700, color: '#c4b5fd', fontFamily: 'var(--font-sans)' }}>U</span> : <ShieldIcon color={color} size={20} />}
                 </div>
                 <div className={m.role === 'user' ? 'bubble-user' : 'bubble-ai'} style={{ padding: '12px 16px', maxWidth: '78%', color: 'var(--text-1)', display: 'flex', flexDirection: 'column', gap: 2 }}>
-                  {m.role === 'ai' ? <AssistantResponse text={m.text} onNav={onNav}/> : <p style={{ fontSize: 14, lineHeight: 1.75, margin: 0 }}>{m.text}</p>}{m.file?<AttachmentPreview file={m.file}/>:m.attachmentLabel?<small style={{display:'block',opacity:.7,overflowWrap:'anywhere'}}>{m.attachmentLabel} (preview unavailable)</small>:null}
+                  {m.file?<AttachmentPreview file={m.file}/>:m.attachmentLabel?<small style={{display:'block',opacity:.7,overflowWrap:'anywhere'}}>{m.attachmentLabel} (preview unavailable)</small>:null}{m.role === 'ai' ? <AssistantResponse text={m.text} onNav={onNav}/> : <p style={{ fontSize: 14, lineHeight: 1.75, margin: 0 }}>{m.text}</p>}
                 </div>
               </div>
             ))}
