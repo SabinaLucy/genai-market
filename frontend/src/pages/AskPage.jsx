@@ -89,6 +89,23 @@ export default function AskPage({ bulletinData, latest, onNav }) {
   const [styleOpen,setStyleOpen] = useState(false)
   const [attachOpen,setAttachOpen] = useState(false)
   const [input, setInput]       = useState('')
+  const composerRef=useRef(null)
+  useEffect(()=>{
+    const el=composerRef.current
+    if(!el)return
+    const resize=()=>{
+      el.style.height='auto'
+      const line=parseFloat(getComputedStyle(el).lineHeight)||22
+      const cap=Math.min(line*6,Math.max(line*2,(window.visualViewport?.height||window.innerHeight)*0.24))
+      el.style.height=Math.max(line,Math.min(el.scrollHeight,cap))+'px'
+      el.style.overflowY=el.scrollHeight>cap?'auto':'hidden'
+    }
+    resize()
+    window.addEventListener('resize',resize)
+    window.visualViewport?.addEventListener('resize',resize)
+    return()=>{window.removeEventListener('resize',resize);window.visualViewport?.removeEventListener('resize',resize)}
+  },[input,isMobile])
+
   const [loading, setLoading]   = useState(false)
   const [error, setError]       = useState(null)
   const [headlines, setHeadlines] = useState([])
@@ -175,7 +192,7 @@ const history = messages.slice(-10).filter(m => m.role === 'user' || m.role === 
         .ask-redesign .ask-attached-name{font-family:var(--font-sans);font-size:13px}
         .ask-redesign .ask-feature-card>span:last-child{font-size:14px;line-height:1.55}
 
-        .ask-attachment-integrated{padding:0!important;flex:0 0 auto;align-self:center}
+        .ask-attachment-integrated{padding:0!important;flex:0 0 auto;align-self:flex-end}
         .ask-attachment-integrated .ask-attach-button{height:36px;white-space:nowrap;font-size:13px!important}
         .ask-attachment-integrated .ask-attached-name{max-width:170px;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
         .ask-input-row{gap:10px!important;padding-left:10px!important;overflow:visible!important}
@@ -273,12 +290,13 @@ const history = messages.slice(-10).filter(m => m.role === 'user' || m.role === 
           border: none;
           resize: none;
           line-height: 1.5;
-          height: 72px;
+          height: 24px;
           overflow-y: auto;
           padding: 0;
           display: block;
           word-break: break-word;
         }
+        .ask-redesign textarea{box-sizing:border-box;min-height:24px;max-width:100%}
         .ask-textarea::placeholder { color: var(--text-3); }
         .ask-send-btn {
           width: 34px; height: 34px; min-width: 34px;
@@ -354,6 +372,7 @@ const history = messages.slice(-10).filter(m => m.role === 'user' || m.role === 
               <div className="ask-attachment-controls ask-attachment-integrated"><input ref={fileInputRef} type="file" accept="image/png,image/jpeg,image/webp,image/gif,application/pdf" style={{display:'none'}} onChange={handleFile}/><input ref={cameraInputRef} type="file" accept="image/*" capture="environment" style={{display:'none'}} onChange={handleFile}/><div className="ask-attach-wrap"><button type="button" className="ask-attach-button" onClick={()=>setAttachOpen(v=>!v)} disabled={loading}><Plus size={17}/> Attach</button>{attachOpen&&<div className="ask-attach-menu"><button onClick={()=>{setAttachOpen(false);fileInputRef.current?.click()}}><ImageIcon size={19}/><span>Upload image or chart</span></button><button onClick={()=>{setAttachOpen(false);cameraInputRef.current?.click()}}><Camera size={19}/><span>Take a photo</span></button><button onClick={()=>{setAttachOpen(false);fileInputRef.current?.click()}}><FileText size={19}/><span>Upload PDF</span></button></div>}</div></div>
               <textarea
                 className="ask-textarea"
+                ref={composerRef}
                 value={input} disabled={loading}
                 onChange={e => setInput(e.target.value)}
                 placeholder="Ask about markets, risk, forecast…"
@@ -418,7 +437,7 @@ const history = messages.slice(-10).filter(m => m.role === 'user' || m.role === 
             {attachment&&<AttachmentPreview file={attachment} onRemove={loading?null:()=>setAttachment(null)}/>}
             <div style={{ display: 'flex', alignItems: 'flex-end', gap: 10, background: 'var(--bg-card)', border: `1.5px solid ${input ? `${color}70` : 'var(--border)'}`, borderRadius: 14, padding: '10px 10px 10px 16px' }}>
               <div className="ask-attachment-controls ask-attachment-integrated"><input ref={fileInputRef} type="file" accept="image/png,image/jpeg,image/webp,image/gif,application/pdf" style={{display:'none'}} onChange={handleFile}/><input ref={cameraInputRef} type="file" accept="image/*" capture="environment" style={{display:'none'}} onChange={handleFile}/><div className="ask-attach-wrap"><button type="button" className="ask-attach-button" onClick={()=>setAttachOpen(v=>!v)} disabled={loading}><Plus size={17}/> Attach</button>{attachOpen&&<div className="ask-attach-menu"><button onClick={()=>{setAttachOpen(false);fileInputRef.current?.click()}}><ImageIcon size={19}/><span>Upload image or chart</span></button><button onClick={()=>{setAttachOpen(false);cameraInputRef.current?.click()}}><Camera size={19}/><span>Take a photo</span></button><button onClick={()=>{setAttachOpen(false);fileInputRef.current?.click()}}><FileText size={19}/><span>Upload PDF</span></button></div>}</div></div>
-              <textarea value={input} disabled={loading} onChange={e => setInput(e.target.value)} placeholder="Ask about volatility, regime, risk…" style={{ flex: 1, minWidth: 0, outline: 'none', background: 'transparent', color: 'var(--text-1)', fontSize: 14, fontFamily: 'var(--font-sans)', border: 'none', resize: 'none', lineHeight: 1.5, height: 52, overflowY: 'auto', padding: 0 }} />
+              <textarea ref={composerRef} value={input} disabled={loading} onChange={e => setInput(e.target.value)} placeholder="Ask about volatility, regime, risk…" style={{ flex: 1, minWidth: 0, outline: 'none', background: 'transparent', color: 'var(--text-1)', fontSize: 14, fontFamily: 'var(--font-sans)', border: 'none', resize: 'none', lineHeight: 1.5, height: 24, overflowY: 'auto', padding: 0 }} />
               <button onClick={() => send(input)} disabled={(!input.trim() && !attachment) || loading} style={{ width: 36, height: 36, minWidth: 36, borderRadius: 10, background: (input.trim() || attachment) ? 'linear-gradient(135deg,#b99cff,#8155ed)' : 'rgba(167,139,250,.16)', color: (input.trim() || attachment) ? '#fff' : '#a78bfa', border: `1.5px solid ${input.trim() ? `${color}60` : 'var(--border)'}`, cursor: input.trim() ? 'pointer' : 'default', fontSize: 18, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', transition: 'all 0.2s' }}>↑</button>
             </div>
             <p style={{ fontSize: 10, color: 'var(--text-3)', marginTop: 6, textAlign: 'center', fontFamily: 'var(--font-sans)' }}>Enter for new line · tap ↑ to send · 10 requests/hour</p>
