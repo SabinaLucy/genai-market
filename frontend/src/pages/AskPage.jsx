@@ -140,7 +140,9 @@ const clearHistory = () => {
     q = (typeof q === 'string' ? q : input).trim()
     if ((!q && !attachment) || pending.current) return
     pending.current=true
-    setError(null)
+    const outgoing={role:'user',text:attachment?`${q||'Please analyze this file.'} 📎 ${attachment.name}`:q,file:attachment}
+    setMessages(m=>[...m,outgoing])
+    setInput('');setAttachment(null);setError(null)
     setLoading(true)
     try {
       const headlinesContext = headlines?.length > 0
@@ -157,10 +159,10 @@ const history = messages.slice(-10).filter(m => m.role === 'user' || m.role === 
         ? await fetchAskUpload(attachment, q || 'Please analyze this file.', context, history, responseStyle)
         : await fetchAsk(q, context, history, responseStyle)
       if(typeof res.data?.answer!=='string'||!res.data.answer.trim())throw Error('Empty answer')
-      setAttachment(null);setInput('')
-      setMessages(m => [...m, {role:'user',text:attachment?`${q||'Please analyze this file.'} 📎 ${attachment.name}`:q,file:attachment}, { role: 'ai', text: res.data.answer }])
+      setMessages(m => [...m, { role: 'ai', text: res.data.answer }])
     } catch (e) {
-      setError(assistantError(e));setInput(q)
+      setMessages(m=>m.filter(message=>message!==outgoing))
+      setError(assistantError(e));setInput(q);setAttachment(attachment)
     } finally { pending.current=false;setLoading(false) }
   }
 
