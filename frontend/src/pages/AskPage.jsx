@@ -68,7 +68,7 @@ function AttachmentPreview({file,onRemove}){
  const dialog=useRef(null)
  useEffect(()=>{if(!file||!file.type.startsWith('image/'))return;const u=URL.createObjectURL(file);setUrl(u);return()=>URL.revokeObjectURL(u)},[file])
  if(!file)return null
- return <div className="va-attachment">{file.type.startsWith('image/')&&url?<><button type="button" onClick={()=>dialog.current?.showModal()} aria-label="Enlarge image"><img src={url} alt={file.name}/></button><dialog ref={dialog} className="va-image-dialog"><button type="button" onClick={()=>dialog.current?.close()}>Close ×</button><img src={url} alt={file.name}/></dialog></>:<span aria-hidden="true">📄</span>}<span>{file.name}</span>{onRemove&&<button type="button" onClick={onRemove} aria-label="Remove attachment">×</button>}</div>
+ return <div className="va-attachment">{file.type.startsWith('image/')&&url?<><button type="button" onClick={()=>dialog.current?.showModal()} aria-label="Enlarge image"><img src={url} alt={file.name}/></button><dialog ref={dialog} className="va-image-dialog"><button type="button" onClick={()=>dialog.current?.close()}>Close ×</button><img src={url} alt={file.name}/></dialog></>:<span aria-hidden="true">📄</span>}{!file.type.startsWith('image/')&&<span style={{minWidth:0,overflowWrap:'anywhere'}}><strong>{file.name}</strong><br/><small>PDF · {file.size>=1048576?`${(file.size/1048576).toFixed(1)} MB`:`${Math.max(1,Math.round(file.size/1024))} KB`}</small></span>}{onRemove&&<button type="button" onClick={onRemove} aria-label="Remove attachment">×</button>}</div>
 }
 const STORAGE_KEY = 'volarix_chat_history'
 const MAX_MESSAGES = 50 // keep last 50 messages
@@ -140,7 +140,7 @@ const clearHistory = () => {
     q = (typeof q === 'string' ? q : input).trim()
     if ((!q && !attachment) || pending.current) return
     pending.current=true
-    const outgoing={role:'user',text:attachment?`${q||'Please analyze this file.'} 📎 ${attachment.name}`:q,file:attachment}
+    const outgoing={role:'user',text:attachment?(q||'Please analyze this file.'):q,file:attachment,attachmentLabel:attachment?(attachment.type.startsWith('image/')?'Image attachment':`PDF: ${attachment.name}`):null}
     setMessages(m=>[...m,outgoing])
     setInput('');setAttachment(null);setError(null)
     setLoading(true)
@@ -330,7 +330,7 @@ const history = messages.slice(-10).filter(m => m.role === 'user' || m.role === 
                   {m.role === 'user' ? <span style={{ fontSize: 10, fontWeight: 700, color: '#c4b5fd', fontFamily: 'var(--font-sans)' }}>U</span> : <VolarixLogo collapsed />}
                 </div>
                 <div className={m.role === 'user' ? 'bubble-user' : 'bubble-ai'} style={{ padding: '10px 13px', maxWidth: '85%', color: 'var(--text-1)', display: 'flex', flexDirection: 'column', gap: 2 }}>
-                  {m.role === 'ai' ? <AssistantResponse text={m.text} onNav={onNav}/> : <p style={{ fontSize: 14, lineHeight: 1.75, margin: 0 }}>{m.text}</p>}{m.file&&<AttachmentPreview file={m.file}/>}
+                  {m.role === 'ai' ? <AssistantResponse text={m.text} onNav={onNav}/> : <p style={{ fontSize: 14, lineHeight: 1.75, margin: 0 }}>{m.text}</p>}{m.file?<AttachmentPreview file={m.file}/>:m.attachmentLabel?<small style={{display:'block',opacity:.7,overflowWrap:'anywhere'}}>{m.attachmentLabel} (preview unavailable)</small>:null}
                 </div>
               </div>
             ))}
@@ -399,7 +399,7 @@ const history = messages.slice(-10).filter(m => m.role === 'user' || m.role === 
                   {m.role === 'user' ? <span style={{ fontSize: 11, fontWeight: 700, color: '#c4b5fd', fontFamily: 'var(--font-sans)' }}>U</span> : <ShieldIcon color={color} size={20} />}
                 </div>
                 <div className={m.role === 'user' ? 'bubble-user' : 'bubble-ai'} style={{ padding: '12px 16px', maxWidth: '78%', color: 'var(--text-1)', display: 'flex', flexDirection: 'column', gap: 2 }}>
-                  {m.role === 'ai' ? <AssistantResponse text={m.text} onNav={onNav}/> : <p style={{ fontSize: 14, lineHeight: 1.75, margin: 0 }}>{m.text}</p>}{m.file&&<AttachmentPreview file={m.file}/>}
+                  {m.role === 'ai' ? <AssistantResponse text={m.text} onNav={onNav}/> : <p style={{ fontSize: 14, lineHeight: 1.75, margin: 0 }}>{m.text}</p>}{m.file?<AttachmentPreview file={m.file}/>:m.attachmentLabel?<small style={{display:'block',opacity:.7,overflowWrap:'anywhere'}}>{m.attachmentLabel} (preview unavailable)</small>:null}
                 </div>
               </div>
             ))}
