@@ -1,3 +1,4 @@
+import AssistantResponse, {assistantError} from '../components/AssistantResponse'
 import VolarixLogo from '../components/VolarixLogo'
 import { useState, useRef, useEffect } from 'react'
 const Sparkles = ({size=18}) => <span aria-hidden="true" style={{display:'inline-flex',alignItems:'center',justifyContent:'center',width:size,height:size,fontSize:Math.round(size*.92),lineHeight:1}}>✦</span>
@@ -62,54 +63,17 @@ function ShieldIcon({ color, size = 30 }) {
   )
 }
 
-function formatResponse(text) {
-  if (!text) return null
-  const lines = text.split('\n')
-  const out = []
-  let i = 0
-  while (i < lines.length) {
-    const line = lines[i].trim()
-    if (!line) { i++; continue }
-    if (/^#{1,3}\s/.test(line)) {
-      out.push(<p key={i} style={{ fontWeight: 700, fontSize: 13, margin: '8px 0 3px' }}>{line.replace(/^#{1,3}\s/, '')}</p>)
-      i++; continue
-    }
-    if (/^\d+\.\s/.test(line)) {
-      const items = []
-      while (i < lines.length && /^\d+\.\s/.test(lines[i].trim())) {
-        items.push(lines[i].replace(/^\d+\.\s/, '').trim()); i++
-      }
-      out.push(<ol key={`ol${i}`} style={{ paddingLeft: 18, margin: '5px 0', display: 'flex', flexDirection: 'column', gap: 3 }}>
-        {items.map((t, j) => <li key={j} style={{ fontSize: 14, lineHeight: 1.755 }}>{inlineFmt(t)}</li>)}
-      </ol>)
-      continue
-    }
-    if (/^[-•*]\s/.test(line)) {
-      const items = []
-      while (i < lines.length && /^[-•*]\s/.test(lines[i].trim())) {
-        items.push(lines[i].replace(/^[-•*]\s/, '').trim()); i++
-      }
-      out.push(<ul key={`ul${i}`} style={{ paddingLeft: 18, margin: '5px 0', display: 'flex', flexDirection: 'column', gap: 3 }}>
-        {items.map((t, j) => <li key={j} style={{ fontSize: 14, lineHeight: 1.755 }}>{inlineFmt(t)}</li>)}
-      </ul>)
-      continue
-    }
-    out.push(<p key={i} style={{ fontSize: 14, lineHeight: 1.755, margin: '3px 0' }}>{inlineFmt(line)}</p>)
-    i++
-  }
-  return out
+function AttachmentPreview({file,onRemove}){
+ const [url,setUrl]=useState(null)
+ const dialog=useRef(null)
+ useEffect(()=>{if(!file||!file.type.startsWith('image/'))return;const u=URL.createObjectURL(file);setUrl(u);return()=>URL.revokeObjectURL(u)},[file])
+ if(!file)return null
+ return <div className="va-attachment">{file.type.startsWith('image/')&&url?<><button type="button" onClick={()=>dialog.current?.showModal()} aria-label="Enlarge image"><img src={url} alt={file.name}/></button><dialog ref={dialog} className="va-image-dialog"><button type="button" onClick={()=>dialog.current?.close()}>Close ×</button><img src={url} alt={file.name}/></dialog></>:<span aria-hidden="true">📄</span>}<span>{file.name}</span>{onRemove&&<button type="button" onClick={onRemove} aria-label="Remove attachment">×</button>}</div>
 }
-
-function inlineFmt(text) {
-  return text.split(/(\*\*[^*]+\*\*)/g).map((p, i) =>
-    p.startsWith('**') && p.endsWith('**') ? <strong key={i}>{p.slice(2, -2)}</strong> : p
-  )
-}
-
 const STORAGE_KEY = 'volarix_chat_history'
 const MAX_MESSAGES = 50 // keep last 50 messages
 
-export default function AskPage({ bulletinData, latest }) {
+export default function AskPage({ bulletinData, latest, onNav }) {
   const isMobile = useIsMobile()
   const [messages, setMessages] = useState(() => {
   try {
@@ -119,6 +83,7 @@ export default function AskPage({ bulletinData, latest }) {
 })
   const [responseStyle, setResponseStyle] = useState(() => { try { return localStorage.getItem(STYLE_KEY) || 'auto' } catch { return 'auto' } })
   const [attachment, setAttachment] = useState(null)
+  const pending=useRef(false)
   const fileInputRef = useRef(null)
   const cameraInputRef = useRef(null)
   const [styleOpen,setStyleOpen] = useState(false)
@@ -130,7 +95,7 @@ export default function AskPage({ bulletinData, latest }) {
   const bottomRef               = useRef(null)
   useEffect(() => { try { localStorage.setItem(STYLE_KEY, responseStyle) } catch {} }, [responseStyle])
 
-  const regime = latest?.data?.regime || bulletinData?.regime || 'ELEVATED'
+  const regime = latest?.data?.regime || bulletinData?.regime || 'Unavailable'
   const color  = REGIME_COLOR[regime] || '#f59e0b'
   const text   = REGIME_TEXT[regime]  || '#fbbf24'
   const SUGGESTIONS = isMobile ? SUGGESTIONS_MOBILE : SUGGESTIONS_DESK
@@ -143,7 +108,7 @@ export default function AskPage({ bulletinData, latest }) {
   /* Save to localStorage whenever messages change */
 useEffect(() => {
   try {
-    const toSave = messages.slice(-MAX_MESSAGES)
+    const toSave = messages.slice(-MAX_MESSAGES).map(({file,...m})=>m)
     localStorage.setItem(STORAGE_KEY, JSON.stringify(toSave))
   } catch {}
 }, [messages])
@@ -173,29 +138,30 @@ const clearHistory = () => {
 
   const send = async (q) => {
     q = (typeof q === 'string' ? q : input).trim()
-    if ((!q && !attachment) || loading) return
-    setInput(''); setError(null)
-    setMessages(m => [...m, { role: 'user', text: attachment ? `${q || 'Please analyze this file.'} 📎 ${attachment.name}` : q }])
+    if ((!q && !attachment) || pending.current) return
+    pending.current=true
+    setError(null)
     setLoading(true)
     try {
       const headlinesContext = headlines?.length > 0
-  ? `\n\nTODAY'S HEADLINES:\n${headlines.map((h, i) => `${i+1}. ${h.title} (${h.source})`).join('\n')}`
+  ? `\n\nAVAILABLE HEADLINES:\n${headlines.map((h, i) => `${i+1}. ${h.title} (${h.source}, ${h.publishedAt||'date unavailable'})`).join('\n')}`
   : ''
 
 const context = (bulletinData?.bulletin || 
   `Current market data: VIX ${latest?.data?.vix || 'unavailable'}, 
    Regime: ${latest?.data?.regime || 'unavailable'}, 
-   Date: ${latest?.data?.date || new Date().toISOString().split('T')[0]}`) + headlinesContext
+   Date: ${latest?.data?.date || 'unavailable'}`) + headlinesContext
 
-const history = messages.slice(-8).filter(m => m.role === 'user' || m.role === 'ai').map(m => ({ role: m.role === 'ai' ? 'assistant' : 'user', content: m.text.slice(0, 3000) }))
+const history = messages.slice(-10).filter(m => m.role === 'user' || m.role === 'ai').map(m => ({ role: m.role === 'ai' ? 'assistant' : 'user', content: m.text.slice(0, 3000) }))
       const res = attachment
         ? await fetchAskUpload(attachment, q || 'Please analyze this file.', context, history, responseStyle)
         : await fetchAsk(q, context, history, responseStyle)
-      setAttachment(null)
-      setMessages(m => [...m, { role: 'ai', text: res.data.answer }])
+      if(typeof res.data?.answer!=='string'||!res.data.answer.trim())throw Error('Empty answer')
+      setAttachment(null);setInput('')
+      setMessages(m => [...m, {role:'user',text:attachment?`${q||'Please analyze this file.'} 📎 ${attachment.name}`:q,file:attachment}, { role: 'ai', text: res.data.answer }])
     } catch (e) {
-      setError(e?.response?.status === 429 ? 'AI request limit reached. Please try again later.' : (e?.response?.data?.detail || 'Unable to get a response right now. Please try again.'))
-    } finally { setLoading(false) }
+      setError(assistantError(e));setInput(q)
+    } finally { pending.current=false;setLoading(false) }
   }
 
   return (
@@ -332,7 +298,7 @@ const history = messages.slice(-8).filter(m => m.role === 'user' || m.role === '
             title="Ask Volarix"
             subtitle="Explore markets, understand risk, and ask questions your way"
             page="ask"
-          ><span className="ask-header-regime" title="Current Volarix market regime"><span className="ask-market-dot" style={{background:regime==='CRISIS'?'#f87171':regime==='ELEVATED'?'#fbbf24':'#4ade80'}}/>{regime==='CRISIS'?'High volatility':regime==='ELEVATED'?'Elevated volatility':regime==='LOW'?'Stable market':'Market status'}</span><button type="button" className="ask-clear-history" onClick={clearHistory} disabled={messages.length===0} title={messages.length===0?'No conversation to clear':'Clear conversation history'}>Clear history</button></PageHeader>
+          ><span className="ask-header-regime" title="Current Volarix market regime"><span className="ask-market-dot" style={{background:regime==='CRISIS'?'#f87171':regime==='ELEVATED'?'#fbbf24':'#4ade80'}}/>{regime==='CRISIS'?'High volatility':regime==='ELEVATED'?'Elevated volatility':regime==='LOW'?'Stable market':'Market status'}</span><button type="button" className="ask-clear-history" onClick={clearHistory} disabled={messages.length===0||loading} title={messages.length===0?'No conversation to clear':'Clear conversation history'}>Clear history</button></PageHeader>
 
           
 
@@ -357,7 +323,7 @@ const history = messages.slice(-8).filter(m => m.role === 'user' || m.role === '
                   {m.role === 'user' ? <span style={{ fontSize: 10, fontWeight: 700, color: '#c4b5fd', fontFamily: 'var(--font-sans)' }}>U</span> : <VolarixLogo collapsed />}
                 </div>
                 <div className={m.role === 'user' ? 'bubble-user' : 'bubble-ai'} style={{ padding: '10px 13px', maxWidth: '85%', color: 'var(--text-1)', display: 'flex', flexDirection: 'column', gap: 2 }}>
-                  {m.role === 'ai' ? formatResponse(m.text) : <p style={{ fontSize: 14, lineHeight: 1.75, margin: 0 }}>{m.text}</p>}
+                  {m.role === 'ai' ? <AssistantResponse text={m.text} onNav={onNav}/> : <p style={{ fontSize: 14, lineHeight: 1.75, margin: 0 }}>{m.text}</p>}{m.file&&<AttachmentPreview file={m.file}/>}
                 </div>
               </div>
             ))}
@@ -381,12 +347,12 @@ const history = messages.slice(-8).filter(m => m.role === 'user' || m.role === '
 
           
           {/* Input — fixed at bottom, never moves */}
-          <div className="ask-input-bar">
+          <div className="ask-input-bar">{attachment&&<AttachmentPreview file={attachment} onRemove={loading?null:()=>setAttachment(null)}/>}
             <div className="ask-input-row" style={{ border: `1.5px solid ${input ? `${color}70` : 'var(--border)'}` }}>
-              <div className="ask-attachment-controls ask-attachment-integrated"><input ref={fileInputRef} type="file" accept="image/png,image/jpeg,image/webp,image/gif,application/pdf" style={{display:'none'}} onChange={handleFile}/><input ref={cameraInputRef} type="file" accept="image/*" capture="environment" style={{display:'none'}} onChange={handleFile}/><div className="ask-attach-wrap"><button type="button" className="ask-attach-button" onClick={()=>setAttachOpen(v=>!v)} disabled={loading}><Plus size={17}/> Attach</button>{attachOpen&&<div className="ask-attach-menu"><button onClick={()=>{setAttachOpen(false);fileInputRef.current?.click()}}><ImageIcon size={19}/><span>Upload image or chart</span></button><button onClick={()=>{setAttachOpen(false);cameraInputRef.current?.click()}}><Camera size={19}/><span>Take a photo</span></button><button onClick={()=>{setAttachOpen(false);fileInputRef.current?.click()}}><FileText size={19}/><span>Upload PDF</span></button></div>}</div>{attachment&&<span className="ask-attached-name"><span aria-hidden="true">📎</span> {attachment.name}<button type="button" onClick={()=>setAttachment(null)} aria-label="Remove attachment"><X size={14}/></button></span>}</div>
+              <div className="ask-attachment-controls ask-attachment-integrated"><input ref={fileInputRef} type="file" accept="image/png,image/jpeg,image/webp,image/gif,application/pdf" style={{display:'none'}} onChange={handleFile}/><input ref={cameraInputRef} type="file" accept="image/*" capture="environment" style={{display:'none'}} onChange={handleFile}/><div className="ask-attach-wrap"><button type="button" className="ask-attach-button" onClick={()=>setAttachOpen(v=>!v)} disabled={loading}><Plus size={17}/> Attach</button>{attachOpen&&<div className="ask-attach-menu"><button onClick={()=>{setAttachOpen(false);fileInputRef.current?.click()}}><ImageIcon size={19}/><span>Upload image or chart</span></button><button onClick={()=>{setAttachOpen(false);cameraInputRef.current?.click()}}><Camera size={19}/><span>Take a photo</span></button><button onClick={()=>{setAttachOpen(false);fileInputRef.current?.click()}}><FileText size={19}/><span>Upload PDF</span></button></div>}</div></div>
               <textarea
                 className="ask-textarea"
-                value={input}
+                value={input} disabled={loading}
                 onChange={e => setInput(e.target.value)}
                 placeholder="Ask about markets, risk, forecast…"
               />
@@ -403,7 +369,7 @@ const history = messages.slice(-8).filter(m => m.role === 'user' || m.role === '
       ) : (
         /* ── DESKTOP  */
         <div className="fade-up ask-redesign" style={{ display: 'flex', flexDirection: 'column', minHeight: '100vh' }}>
-          <PageHeader title="Ask Volarix" subtitle="Explore markets, understand risk, and ask questions your way" page="ask"><span className="ask-header-regime" title="Current Volarix market regime"><span className="ask-market-dot" style={{background:regime==='CRISIS'?'#f87171':regime==='ELEVATED'?'#fbbf24':'#4ade80'}}/>{regime==='CRISIS'?'High volatility':regime==='ELEVATED'?'Elevated volatility':regime==='LOW'?'Stable market':'Market status'}</span><button type="button" className="ask-clear-history" onClick={clearHistory} disabled={messages.length===0} title={messages.length===0?'No conversation to clear':'Clear conversation history'}>Clear history</button></PageHeader>
+          <PageHeader title="Ask Volarix" subtitle="Explore markets, understand risk, and ask questions your way" page="ask"><span className="ask-header-regime" title="Current Volarix market regime"><span className="ask-market-dot" style={{background:regime==='CRISIS'?'#f87171':regime==='ELEVATED'?'#fbbf24':'#4ade80'}}/>{regime==='CRISIS'?'High volatility':regime==='ELEVATED'?'Elevated volatility':regime==='LOW'?'Stable market':'Market status'}</span><button type="button" className="ask-clear-history" onClick={clearHistory} disabled={messages.length===0||loading} title={messages.length===0?'No conversation to clear':'Clear conversation history'}>Clear history</button></PageHeader>
 
           <div className="ask-toolbar"><div className="ask-toolbar-actions"><div className="ask-style-control"><div className="ask-style-wrap"><button type="button" className="ask-style-pill" onClick={()=>setStyleOpen(v=>!v)} aria-expanded={styleOpen}><Sparkles size={15}/><span>{STYLE_OPTIONS.find(x=>x.value===responseStyle)?.label||'Adaptive'}</span><ChevronDown size={14}/></button>{styleOpen&&<div className="ask-style-menu"><span className="ask-menu-heading">RESPONSE STYLE</span>{STYLE_OPTIONS.map(option=>{const Icon=option.icon;return <button type="button" key={option.value} className={`ask-style-option ${responseStyle===option.value?'selected':''}`} onClick={()=>{setResponseStyle(option.value);setStyleOpen(false)}}><Icon size={18}/><span><strong>{option.label}</strong><small>{option.desc}</small></span>{responseStyle===option.value&&<Check size={16}/>}</button>})}</div>}</div></div></div></div>
           <div style={{ flex: 1, overflowY: 'auto', padding: '28px 32px 16px', display: 'flex', flexDirection: 'column', gap: 16 }}>
@@ -425,7 +391,7 @@ const history = messages.slice(-8).filter(m => m.role === 'user' || m.role === '
                   {m.role === 'user' ? <span style={{ fontSize: 11, fontWeight: 700, color: '#c4b5fd', fontFamily: 'var(--font-sans)' }}>U</span> : <ShieldIcon color={color} size={20} />}
                 </div>
                 <div className={m.role === 'user' ? 'bubble-user' : 'bubble-ai'} style={{ padding: '12px 16px', maxWidth: '78%', color: 'var(--text-1)', display: 'flex', flexDirection: 'column', gap: 2 }}>
-                  {m.role === 'ai' ? formatResponse(m.text) : <p style={{ fontSize: 14, lineHeight: 1.75, margin: 0 }}>{m.text}</p>}
+                  {m.role === 'ai' ? <AssistantResponse text={m.text} onNav={onNav}/> : <p style={{ fontSize: 14, lineHeight: 1.75, margin: 0 }}>{m.text}</p>}{m.file&&<AttachmentPreview file={m.file}/>}
                 </div>
               </div>
             ))}
@@ -447,12 +413,13 @@ const history = messages.slice(-8).filter(m => m.role === 'user' || m.role === '
 
 
           <div style={{ padding: '12px 32px 20px', borderTop: '1px solid var(--border)', background: 'var(--bg-sidebar)' }}>
+            {attachment&&<AttachmentPreview file={attachment} onRemove={loading?null:()=>setAttachment(null)}/>}
             <div style={{ display: 'flex', alignItems: 'flex-end', gap: 10, background: 'var(--bg-card)', border: `1.5px solid ${input ? `${color}70` : 'var(--border)'}`, borderRadius: 14, padding: '10px 10px 10px 16px' }}>
-              <div className="ask-attachment-controls ask-attachment-integrated"><input ref={fileInputRef} type="file" accept="image/png,image/jpeg,image/webp,image/gif,application/pdf" style={{display:'none'}} onChange={handleFile}/><input ref={cameraInputRef} type="file" accept="image/*" capture="environment" style={{display:'none'}} onChange={handleFile}/><div className="ask-attach-wrap"><button type="button" className="ask-attach-button" onClick={()=>setAttachOpen(v=>!v)} disabled={loading}><Plus size={17}/> Attach</button>{attachOpen&&<div className="ask-attach-menu"><button onClick={()=>{setAttachOpen(false);fileInputRef.current?.click()}}><ImageIcon size={19}/><span>Upload image or chart</span></button><button onClick={()=>{setAttachOpen(false);cameraInputRef.current?.click()}}><Camera size={19}/><span>Take a photo</span></button><button onClick={()=>{setAttachOpen(false);fileInputRef.current?.click()}}><FileText size={19}/><span>Upload PDF</span></button></div>}</div>{attachment&&<span className="ask-attached-name"><span aria-hidden="true">📎</span> {attachment.name}<button type="button" onClick={()=>setAttachment(null)} aria-label="Remove attachment"><X size={14}/></button></span>}</div>
-              <textarea value={input} onChange={e => setInput(e.target.value)} placeholder="Ask about volatility, regime, risk…" style={{ flex: 1, minWidth: 0, outline: 'none', background: 'transparent', color: 'var(--text-1)', fontSize: 14, fontFamily: 'var(--font-sans)', border: 'none', resize: 'none', lineHeight: 1.5, height: 52, overflowY: 'auto', padding: 0 }} />
+              <div className="ask-attachment-controls ask-attachment-integrated"><input ref={fileInputRef} type="file" accept="image/png,image/jpeg,image/webp,image/gif,application/pdf" style={{display:'none'}} onChange={handleFile}/><input ref={cameraInputRef} type="file" accept="image/*" capture="environment" style={{display:'none'}} onChange={handleFile}/><div className="ask-attach-wrap"><button type="button" className="ask-attach-button" onClick={()=>setAttachOpen(v=>!v)} disabled={loading}><Plus size={17}/> Attach</button>{attachOpen&&<div className="ask-attach-menu"><button onClick={()=>{setAttachOpen(false);fileInputRef.current?.click()}}><ImageIcon size={19}/><span>Upload image or chart</span></button><button onClick={()=>{setAttachOpen(false);cameraInputRef.current?.click()}}><Camera size={19}/><span>Take a photo</span></button><button onClick={()=>{setAttachOpen(false);fileInputRef.current?.click()}}><FileText size={19}/><span>Upload PDF</span></button></div>}</div></div>
+              <textarea value={input} disabled={loading} onChange={e => setInput(e.target.value)} placeholder="Ask about volatility, regime, risk…" style={{ flex: 1, minWidth: 0, outline: 'none', background: 'transparent', color: 'var(--text-1)', fontSize: 14, fontFamily: 'var(--font-sans)', border: 'none', resize: 'none', lineHeight: 1.5, height: 52, overflowY: 'auto', padding: 0 }} />
               <button onClick={() => send(input)} disabled={(!input.trim() && !attachment) || loading} style={{ width: 36, height: 36, minWidth: 36, borderRadius: 10, background: (input.trim() || attachment) ? 'linear-gradient(135deg,#b99cff,#8155ed)' : 'rgba(167,139,250,.16)', color: (input.trim() || attachment) ? '#fff' : '#a78bfa', border: `1.5px solid ${input.trim() ? `${color}60` : 'var(--border)'}`, cursor: input.trim() ? 'pointer' : 'default', fontSize: 18, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', transition: 'all 0.2s' }}>↑</button>
             </div>
-            <p style={{ fontSize: 10, color: 'var(--text-3)', marginTop: 6, textAlign: 'center', fontFamily: 'var(--font-sans)' }}>Enter for new line · tap ↑ to send · 5 requests/hour</p>
+            <p style={{ fontSize: 10, color: 'var(--text-3)', marginTop: 6, textAlign: 'center', fontFamily: 'var(--font-sans)' }}>Enter for new line · tap ↑ to send · 10 requests/hour</p>
           </div>
         </div>
       )}

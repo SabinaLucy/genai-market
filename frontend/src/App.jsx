@@ -73,7 +73,7 @@ export default function App() {
     overview: <OverviewPage history={history} latest={latest} predict={predict} horizon={horizon} setHorizon={setHorizon} lastUpdated={lastUpdated} onRefresh={refresh} />,
     regime:   <RegimePage predict={predict} latest={latest} analogues={analogues} shap={shap} />,
     bulletin: <BulletinPage bulletin={bulletin} latest={latest} />,
-    ask:      <AskPage      bulletinData={bulletin.data} latest={latest} />,
+    ask:      <AskPage onNav={setPage} bulletinData={bulletin.data} latest={latest} />,
     backtest: <BacktestPage backtest={backtest} />,
     about:    <AboutPage />,
     market: <NewFeatureTheme><MarketExplorer latest={latest} analogues={analogues} /></NewFeatureTheme>,
