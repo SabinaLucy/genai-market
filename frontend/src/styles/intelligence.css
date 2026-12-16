@@ -98,3 +98,6 @@
 
 .vi-cache-notice{padding:13px 20px;font-family:var(--font-sans);font-size:13px;line-height:1.6;color:#e0d1fa;background:rgba(137,100,207,.17);border-bottom:1px solid rgba(186,148,255,.32)}
 :root.light .vi-cache-notice{color:#644295;background:#f0e8fc;border-color:#ddcbf4}
+
+/* First report only: eliminate inset gaps and match outer radius. */
+.vi-page .vi-report-top{box-sizing:border-box;width:100%;max-width:none;margin:0;border-radius:19px;overflow:hidden}
