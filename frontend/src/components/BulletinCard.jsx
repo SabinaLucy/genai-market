@@ -111,8 +111,21 @@ export default function BulletinCard({ data, latest, loading, error, onRetry, ra
   )
 
   if (!data) return null
-  const observedRegime = latest?.regime || data.observed_regime
-  const observedVix = latest?.vix ?? data.current_vix
+  const observedRegime = data.observed_regime
+  const observedVix = data.current_vix
+  const closingDate = data.date && !Number.isNaN(new Date(data.date + 'T00:00:00Z').getTime())
+    ? new Date(data.date + 'T00:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })
+    : 'Closing date unavailable'
+  const regimeDetails = {
+    LOW: { note: 'Markets are relatively calm', color: isLight ? '#15803d' : '#4ade80' },
+    ELEVATED: { note: 'Market uncertainty is above normal', color: isLight ? '#b45309' : '#fbbf24' },
+    CRISIS: { note: 'Markets are experiencing significant stress', color: isLight ? '#dc2626' : '#f87171' },
+  }[observedRegime]
+  const forecastIcon = Number.isFinite(data.predicted_vix) && Number.isFinite(observedVix)
+    ? data.predicted_vix > observedVix ? '↗' : data.predicted_vix < observedVix ? '↘' : '→'
+    : '—'
+  const predictionRange = Number.isFinite(data.interval_lo) && Number.isFinite(data.interval_hi)
+    ? `${data.interval_lo.toFixed(1)} – ${data.interval_hi.toFixed(1)}` : '—'
 
   const borderColor = isLight ? 'rgba(0,0,0,0.09)'  : 'rgba(255,255,255,0.08)'
   const gridBg      = isLight ? '#f4f4fb'            : '#09090f'
@@ -126,7 +139,7 @@ export default function BulletinCard({ data, latest, loading, error, onRetry, ra
     <div style={{ borderRadius: 20, overflow: 'hidden', border: `1px solid ${borderColor}`, boxShadow: isLight ? '0 8px 40px rgba(0,0,0,0.10)' : '0 8px 40px rgba(0,0,0,0.5)' }}>
 
       {(rateLimited || error) && <div className="vi-cache-notice" role="status">{rateLimited ? 'AI report limit reached. Displaying the latest saved report' : 'Unable to refresh the AI report. Displaying the latest saved report'}{cachedAt ? ` · Saved ${new Date(cachedAt).toLocaleString()}` : ''}. {rateLimited ? 'Please try again after the request limit resets.' : 'You can retry when the service is available.'}</div>}
-      {/* Purple glass market stress report, live figures and existing actions */}
+      {/* Purple glass market stress report, daily closing figures and existing actions */}
       <div className="vi-report-top">
         <div className="vi-report-heading">
           <span className="vi-report-icon" aria-hidden="true">✧</span>
@@ -135,11 +148,11 @@ export default function BulletinCard({ data, latest, loading, error, onRetry, ra
         </div>
         <div className="vi-report-metrics">
           {[
-            {label:'Current VIX',val:fmt(observedVix),note:'Latest volatility reading',icon:'◈',kind:'vix'},
-            {label:'5-Day Forecast',val:fmt(data.predicted_vix),note:'Expected volatility',icon:'↘',kind:'forecast'},
-            {label:'Market Regime',val:observedRegime || '—',note:'Current stress classification',icon:'◇',kind:'regime'},
-            {label:'Confidence',val:data.confidence_pct!=null?`${data.confidence_pct}%`:'—',note:'Forecast interval level',icon:'◎',kind:'confidence'},
-          ].map(m=><div key={m.kind} className={`vi-report-metric vi-metric-${m.kind}`}><div className="vi-metric-label"><span>{m.label}</span><span aria-hidden="true">{m.icon}</span></div><strong>{m.val}</strong><span className="vi-metric-note">{m.note}</span></div>)}
+            {label:'Closing VIX',val:fmt(observedVix),note:closingDate,icon:'◈',kind:'vix'},
+            {label:'5-Day Forecast',val:fmt(data.predicted_vix),note:'Expected volatility',icon:forecastIcon,kind:'forecast'},
+            {label:'Market Regime',val:observedRegime || '—',note:regimeDetails?.note || 'Regime unavailable',icon:'◇',kind:'regime',color:regimeDetails?.color},
+            {label:'Prediction Range',val:predictionRange,note:data.confidence_pct!=null?`${data.confidence_pct}% confidence interval`:'Confidence interval unavailable',icon:'◎',kind:'confidence'},
+          ].map(m=><div key={m.kind} className={`vi-report-metric vi-metric-${m.kind}`}><div className="vi-metric-label"><span>{m.label}</span><span aria-hidden="true">{m.icon}</span></div><strong style={m.color ? { color: m.color } : undefined}>{m.val}</strong><span className="vi-metric-note">{m.note}</span></div>)}
         </div>
         <p className="vi-report-footnote">Forecasts reflect model estimates and may change as new market data becomes available.</p>
       </div>
