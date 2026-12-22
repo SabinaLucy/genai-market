@@ -68,7 +68,7 @@ function parseBulletin(raw) {
   return map
 }
 
-export default function BulletinCard({ data, loading, error, onRetry, rateLimited = false, retryAfter = 0, cachedAt = null }) {
+export default function BulletinCard({ data, latest, loading, error, onRetry, rateLimited = false, retryAfter = 0, cachedAt = null }) {
   const [copied,    setCopied]    = useState(false)
   const [headlines, setHeadlines] = useState([])
   const [headlinesLoading, setHeadlinesLoading] = useState(true)
@@ -111,6 +111,8 @@ export default function BulletinCard({ data, loading, error, onRetry, rateLimite
   )
 
   if (!data) return null
+  const observedRegime = latest?.regime || data.observed_regime
+  const observedVix = latest?.vix ?? data.current_vix
 
   const borderColor = isLight ? 'rgba(0,0,0,0.09)'  : 'rgba(255,255,255,0.08)'
   const gridBg      = isLight ? '#f4f4fb'            : '#09090f'
@@ -129,13 +131,13 @@ export default function BulletinCard({ data, loading, error, onRetry, rateLimite
         <div className="vi-report-heading">
           <span className="vi-report-icon" aria-hidden="true">✧</span>
           <div className="vi-report-heading-text"><span className="vi-report-eyebrow">VOLARIX INTELLIGENCE · {data.date}</span><h2>Market Stress Report</h2><p>AI-powered market assessment</p></div>
-          <div className="vi-report-actions"><RegimeBadge regime={data.regime} regimeLabel={data.regime_label} size="md"/><button onClick={handleCopy} className="vi-copy-btn">{copied ? '✓ Copied' : 'Copy'}</button></div>
+          <div className="vi-report-actions">{observedRegime && <RegimeBadge regime={observedRegime} size="md"/>}<button onClick={handleCopy} className="vi-copy-btn">{copied ? '✓ Copied' : 'Copy'}</button></div>
         </div>
         <div className="vi-report-metrics">
           {[
-            {label:'Current VIX',val:fmt(data.current_vix),note:'Latest volatility reading',icon:'◈',kind:'vix'},
+            {label:'Current VIX',val:fmt(observedVix),note:'Latest volatility reading',icon:'◈',kind:'vix'},
             {label:'5-Day Forecast',val:fmt(data.predicted_vix),note:'Expected volatility',icon:'↘',kind:'forecast'},
-            {label:'Market Regime',val:stripRegimeBrackets(data.regime_label || data.regime || '—'),note:'Current stress classification',icon:'◇',kind:'regime'},
+            {label:'Market Regime',val:observedRegime || '—',note:'Current stress classification',icon:'◇',kind:'regime'},
             {label:'Confidence',val:data.confidence_pct!=null?`${data.confidence_pct}%`:'—',note:'Forecast interval level',icon:'◎',kind:'confidence'},
           ].map(m=><div key={m.kind} className={`vi-report-metric vi-metric-${m.kind}`}><div className="vi-metric-label"><span>{m.label}</span><span aria-hidden="true">{m.icon}</span></div><strong>{m.val}</strong><span className="vi-metric-note">{m.note}</span></div>)}
         </div>
